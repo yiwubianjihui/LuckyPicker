@@ -1,7 +1,7 @@
 # YBH幸运摇人器
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.2.1%2B23-blue.svg)](docs/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.2.4%2B26-blue.svg)](docs/CHANGELOG.md)
 [![GitHub](https://img.shields.io/badge/GitHub-Yibianhui%2FLuckyPicker-black.svg)](https://github.com/Yibianhui/LuckyPicker)
 
 多端班级随机摇人工具：**Windows（WPF 重构版为主）+ Android + Linux + Web**。
@@ -50,9 +50,14 @@
 - 智能缓存（听过的名字秒播）+ 整班后台预热 + 全链路超时控制，低配友好。
 - 语音源可在「设置 → 语音」中选择。
 
-### 抽选记录
+### 抽选记录与次数统计
 - 每次抽取自动写入本机历史（保留最近 500 条），支持导出 CSV、
   复制、清空，并统计累计人次与去重人数。
+- Windows WPF 版「抽取记录 → 次数统计」按「班级 + 姓名」永久累计个人抽取次数，
+  连抽每人计 1 次，主窗口与悬浮球抽取均计入；编号抽取不计入。
+- 统计独立于历史记录：清空抽选记录、重置候选池都不会清零，
+  可查看当前名单中尚未抽中的人员，并支持班级筛选、导出 CSV 与确认后重置。
+- 统计从启用本功能时开始，不追溯解析旧版历史记录。
 
 ### 名单管理（预览导入 + 导入模板）
 - 「名单管理」提供当前人数 / 班级统计，以及编辑、导入、模板下载、CSV 导出、

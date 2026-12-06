@@ -176,11 +176,12 @@ namespace LuckyPickerWpf
         async Task PickOneAsync()
         {
             AudioUnmute.DefaultOutput();
+            string drawClassId = core.currentClassId;
             var s = core.PickOne();
             if (s == null) { HintText.Text = "※ 当前无候选人（请检查名单 / 屏蔽 / 筛选）"; return; }
             await AnimatePickAsync(s.name);
             Speak(NameReading.Spoken(s));
-            AddHistory(new HistoryEntry { time = Now(), text = s.name, classId = core.currentClassId });
+            AddHistory(CreateDrawHistory(drawClassId, new[] { s.name }));
             RefreshPoolStats();
         }
 
@@ -189,12 +190,13 @@ namespace LuckyPickerWpf
         async Task MultiAsync()
         {
             AudioUnmute.DefaultOutput();
+            string drawClassId = core.currentClassId;
             var list = core.PickMulti(5);
             if (list.Count == 0) { HintText.Text = "※ 当前无候选人"; return; }
             var names = list.Select(x => x.name).ToList();
             await ShowMultiAsync(names);
             tts?.SpeakSequence(list.Select(NameReading.Spoken).ToList());
-            AddHistory(new HistoryEntry { time = Now(), text = "连抽： " + string.Join("、", names), classId = core.currentClassId });
+            AddHistory(CreateDrawHistory(drawClassId, names, multi: true));
             RefreshPoolStats();
         }
 
@@ -300,10 +302,36 @@ namespace LuckyPickerWpf
             Task.Run(() => { try { tts.Speak(text); } catch { } });
         }
 
+        internal static HistoryEntry CreateDrawHistory(string classId, IEnumerable<string> names, bool multi = false)
+        {
+            var list = names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToList();
+            return new HistoryEntry
+            {
+                time = Now(),
+                text = multi ? "连抽： " + string.Join("、", list) : list.Count == 1 ? list[0] : string.Join("、", list),
+                classId = classId,
+                names = list,
+            };
+        }
+
         void AddHistory(HistoryEntry entry)
         {
             bool saved = HistoryStore.Add(entry);
-            HintText.Text = saved ? entry.text : entry.text + "（记录保存失败：" + HistoryStore.LastError + "）";
+            bool statsSaved = DrawStatisticsStore.Add(entry);
+            string status = saved ? entry.text : entry.text + "（记录保存失败：" + HistoryStore.LastError + "）";
+            if (!statsSaved) status += "（次数统计保存失败：" + DrawStatisticsStore.LastError + "）";
+            HintText.Text = status;
+
+            // 抽完立刻推给 ClassIsland（ClassExland 插件），把广播延迟从"最多 2 秒轮询"
+            // 降到管道往返。插件没装/没开时 Push 内部直接返回，不影响摇人。
+            try
+            {
+                ClassIslandPush.Enabled = AppConfig.ClassIslandPushEnabled;
+                var sep = entry.text.IndexOfAny(new[] { '：', ':' });
+                var names = (sep >= 0 ? entry.text.Substring(sep + 1) : entry.text).Trim();
+                ClassIslandPush.Push(names, entry.time + "|" + entry.text);
+            }
+            catch { }
         }
 
         static string Now() => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
@@ -552,7 +580,7 @@ namespace LuckyPickerWpf
             ball?.ShowPicked(picked.name);
             ball?.AutoHideAfterPick();
             Speak(NameReading.Spoken(picked));
-            AddHistory(new HistoryEntry { time = Now(), text = picked.name, classId = core.currentClassId });
+            AddHistory(CreateDrawHistory(core.currentClassId, new[] { picked.name }));
             RefreshPoolStats();
         }
 
@@ -567,7 +595,7 @@ namespace LuckyPickerWpf
             ball?.ShowPicked(list.Count + "人");
             ball?.AutoHideAfterPick();
             tts?.SpeakSequence(list.Select(NameReading.Spoken).ToList());
-            AddHistory(new HistoryEntry { time = Now(), text = "连抽： " + string.Join("、", names), classId = core.currentClassId });
+            AddHistory(CreateDrawHistory(core.currentClassId, names, multi: true));
             RefreshPoolStats();
         }
 
@@ -639,7 +667,7 @@ namespace LuckyPickerWpf
                 historyWin.Activate();
                 return;
             }
-            historyWin = new HistoryWindow(this);
+            historyWin = new HistoryWindow(this, core);
             historyWin.Closed += (s, e) => historyWin = null;
             historyWin.Show();
         }

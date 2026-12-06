@@ -47,6 +47,7 @@ namespace LuckyPickerWpf
         public static bool BallPinned = true;     // 悬浮球固定（勾选后抽取不自动隐藏）
         public static string Theme = "sage";      // 配色主题：sage | mist | ink
         public static string LastUpdateCheckDate = ""; // 静默检查更新的日期（yyyy-MM-dd，每日至多提醒一次）
+        public static bool ClassIslandPushEnabled = false; // 抽完立刻推给 ClassIsland（插件没装时保持关闭）
 
         public static void Load()
         {
@@ -67,6 +68,7 @@ namespace LuckyPickerWpf
                 if (dict.TryGetProperty("defaultClassId", out var j7c) && j7c.ValueKind == JsonValueKind.String) DefaultClassId = j7c.GetString() ?? "";
                 if (dict.TryGetProperty("ballPinned", out var j7d) && j7d.ValueKind == JsonValueKind.False) BallPinned = false;
                 if (dict.TryGetProperty("theme", out var j7t) && j7t.ValueKind == JsonValueKind.String) Theme = ThemeManager.Normalize(j7t.GetString());
+                if (dict.TryGetProperty("classIslandPush", out var jci) && jci.ValueKind == JsonValueKind.True) ClassIslandPushEnabled = true;
                 if (dict.TryGetProperty("ballX", out var j7) && j7.ValueKind == JsonValueKind.Number) BallX = j7.GetInt32();
                 if (dict.TryGetProperty("ballY", out var j8) && j8.ValueKind == JsonValueKind.Number) BallY = j8.GetInt32();
                 if (dict.TryGetProperty("lastUpdateCheckDate", out var j9) && j9.ValueKind == JsonValueKind.String) LastUpdateCheckDate = j9.GetString() ?? "";
@@ -85,7 +87,8 @@ namespace LuckyPickerWpf
                     edgeBlocked = EdgeBlocked, updateUrl = UpdateUrl, ballVisible = BallVisible,
                     ballX = BallX, ballY = BallY, ballDiameter = BallDiameter,
                     defaultClassId = DefaultClassId, ballPinned = BallPinned, theme = Theme,
-                    lastUpdateCheckDate = LastUpdateCheckDate
+                    lastUpdateCheckDate = LastUpdateCheckDate,
+                    classIslandPush = ClassIslandPushEnabled
                 };
                 JsonStorage.WriteAtomic(ConfigPath, JsonSerializer.Serialize(obj, new JsonSerializerOptions { WriteIndented = true }));
             }

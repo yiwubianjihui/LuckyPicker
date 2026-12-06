@@ -20,9 +20,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("YBH幸运摇人器 安装程序")]
 [assembly: AssemblyProduct("YBH幸运摇人器")]
 [assembly: AssemblyCompany("YBH")]
-[assembly: AssemblyVersion("1.2.3.0")]
-[assembly: AssemblyFileVersion("1.2.3.0")]
-[assembly: AssemblyInformationalVersion("1.2.3+25")]
+[assembly: AssemblyVersion("1.2.4.0")]
+[assembly: AssemblyFileVersion("1.2.4.0")]
+[assembly: AssemblyInformationalVersion("1.2.4+26")]
 
 namespace LuckyPickerSetupWpf
 {
@@ -32,12 +32,19 @@ namespace LuckyPickerSetupWpf
         public const string AppExe = "LuckyPicker.exe";
         public const string DataFile = "students.json";
         public const string DemoData = "students.demo.json";
+#if INTERNAL
+        public const bool IsInternal = true;
+        public const string RosterResource = "students.internal.json";
+#else
+        public const bool IsInternal = false;
+        public const string RosterResource = DemoData;
+#endif
         public const string UninstallExe = "Uninstall.exe";
         public const string ShortcutName = "YBH幸运摇人器";
         public const string LegacyShortcutName = "幸运摇人器";
         public const string UninstallShortcutName = "卸载 YBH幸运摇人器";
         public const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LuckyPicker";
-        public const string Version = "1.2.3+25";
+        public const string Version = "1.2.4+26";
         public const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public const string RunValueName = "YBHLuckyPicker";
 
@@ -230,12 +237,12 @@ namespace LuckyPickerSetupWpf
                     TryDelete(tmpZip);
                 }
 
-                // 名单放在共享数据目录；升级时保留用户名单，仅在首次安装时写入示例
+                // 名单放在共享数据目录；升级时保留用户名单，仅在首次安装时写入内嵌名单
                 step = "准备名单目录";
                 Directory.CreateDirectory(ProgramDataDir);
                 string dataPath = Path.Combine(ProgramDataDir, DataFile);
                 if (!File.Exists(dataPath) && preloadStudents)
-                    ExtractResource(DemoData, dataPath);
+                    ExtractResource(RosterResource, dataPath);
                 GrantUsersModify(ProgramDataDir);
 
                 step = "写入卸载程序";
@@ -389,7 +396,7 @@ namespace LuckyPickerSetupWpf
 
         public SetupForm()
         {
-            this.Text = "YBH幸运摇人器 安装程序";
+            this.Text = Installer.IsInternal ? "YBH幸运摇人器 内部版安装程序" : "YBH幸运摇人器 安装程序";
             this.ClientSize = new Size(560, 512);
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
@@ -408,7 +415,7 @@ namespace LuckyPickerSetupWpf
             };
             var sub = new Label
             {
-                Text = "班级随机摇人工具 —— 筛选/不重复/连抽/屏蔽/语音播报/抽选记录/版本更新 · " + Installer.Version,
+                Text = "班级随机摇人工具 —— 筛选/不重复/连抽/屏蔽/语音播报/抽选记录/版本更新 · " + Installer.Version + (Installer.IsInternal ? " · 内部版" : ""),
                 Font = new Font("Microsoft YaHei", 8.5F),
                 ForeColor = Color.FromArgb(90, 110, 138),
                 AutoSize = true,
@@ -462,7 +469,9 @@ namespace LuckyPickerSetupWpf
             };
             preloadChk = new CheckBox
             {
-                Text = "首次安装时添加示例名单（已有名单不会被覆盖）",
+                Text = Installer.IsInternal
+                    ? "首次安装时写入内嵌名单（已有名单不会被覆盖）"
+                    : "首次安装时添加示例名单（已有名单不会被覆盖）",
                 Checked = true,
                 Location = new Point(28, 234),
                 AutoSize = true
@@ -531,7 +540,7 @@ namespace LuckyPickerSetupWpf
             }
 
             statusLabel.Text = "安装完成！\n\n安装目录：" + dir +
-                "\n名单：已有名单保留；首次安装且勾选时写入示例名单" +
+                "\n名单：已有名单保留；首次安装且勾选时写入" + (Installer.IsInternal ? "内嵌名单" : "示例名单") +
                 "\n开机自启动：" + (bootChk.Checked ? "已开启（登录后仅显示悬浮球）" : "未开启（可稍后在程序内设置）") +
                 "\n可通过“开始菜单 → YBH幸运摇人器”或桌面快捷方式启动；\n卸载请用“开始菜单 → 卸载 YBH幸运摇人器”（会一并清理本机数据）。";
             statusLabel.ForeColor = Color.FromArgb(6, 95, 70);

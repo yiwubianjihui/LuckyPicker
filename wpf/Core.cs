@@ -336,5 +336,100 @@ namespace LuckyPickerWpf
         public string time { get; set; } = "";
         public string text { get; set; } = "";
         public string classId { get; set; } = "";
+        public List<string> names { get; set; } = new();
+    }
+
+    public class DrawStatEntry
+    {
+        public string classId { get; set; } = "";
+        public string name { get; set; } = "";
+        public long count { get; set; }
+        public string lastTime { get; set; } = "";
+    }
+
+    public static class DrawStatisticsStore
+    {
+        static readonly object Sync = new();
+
+        public static string Path_ => Path.Combine(HistoryStore.Dir, "draw-statistics.json");
+        public static string? LastError { get; private set; }
+
+        static string ResolvePath(string? path) => string.IsNullOrEmpty(path) ? Path_ : path;
+
+        public static List<DrawStatEntry> Load(string? path = null)
+        {
+            lock (Sync)
+            {
+                LastError = null;
+                string file = ResolvePath(path);
+                try
+                {
+                    if (!File.Exists(file)) return new List<DrawStatEntry>();
+                    return (JsonSerializer.Deserialize<List<DrawStatEntry>>(File.ReadAllText(file)) ?? new List<DrawStatEntry>())
+                        .Where(x => x != null).ToList();
+                }
+                catch (Exception ex)
+                {
+                    LastError = ex.Message;
+                    App.Log("DRAW-STATS-LOAD-EX: " + ex);
+                    return new List<DrawStatEntry>();
+                }
+            }
+        }
+
+        public static bool Add(HistoryEntry entry, string? path = null)
+        {
+            if (entry.names == null || entry.names.Count == 0) return true;
+            lock (Sync)
+            {
+                var list = Load(path);
+                if (LastError != null) return false;
+                try
+                {
+                    foreach (string rawName in entry.names)
+                    {
+                        string name = (rawName ?? "").Trim();
+                        if (name.Length == 0) continue;
+                        string classId = entry.classId ?? "";
+                        var stat = list.FirstOrDefault(x =>
+                            string.Equals(x.classId ?? "", classId, StringComparison.Ordinal)
+                            && string.Equals(x.name ?? "", name, StringComparison.Ordinal));
+                        if (stat == null)
+                        {
+                            stat = new DrawStatEntry { classId = classId, name = name };
+                            list.Add(stat);
+                        }
+                        stat.count++;
+                        stat.lastTime = entry.time ?? "";
+                    }
+                    JsonStorage.WriteAtomic(ResolvePath(path), JsonSerializer.Serialize(list, new JsonSerializerOptions { WriteIndented = true }));
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    LastError = ex.Message;
+                    App.Log("DRAW-STATS-SAVE-EX: " + ex);
+                    return false;
+                }
+            }
+        }
+
+        public static void Clear(string? path = null)
+        {
+            lock (Sync)
+            {
+                LastError = null;
+                try
+                {
+                    string file = ResolvePath(path);
+                    if (File.Exists(file)) File.Delete(file);
+                }
+                catch (Exception ex)
+                {
+                    LastError = ex.Message;
+                    App.Log("DRAW-STATS-CLEAR-EX: " + ex);
+                }
+            }
+        }
     }
 }

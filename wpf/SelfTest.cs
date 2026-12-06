@@ -110,6 +110,54 @@ namespace LuckyPickerWpf
             A("核心：连抽不重复", picked.Count == 3 && picked.Select(s => s.name).Distinct().Count() == 3);
             A("核心：不重复池用完后自动重置", core.PickOne() != null && core.remainPool.Count == 2);
 
+            var singleHistory = MainWindow.CreateDrawHistory("1", new[] { "甲" });
+            var multiHistory = MainWindow.CreateDrawHistory("1", new[] { "甲", "乙", "丙" }, multi: true);
+            A("统计：单抽与连抽均保存结构化姓名",
+              singleHistory.names.SequenceEqual(new[] { "甲" })
+              && multiHistory.names.SequenceEqual(new[] { "甲", "乙", "丙" })
+              && multiHistory.text.StartsWith("连抽：", StringComparison.Ordinal));
+
+            string statsTemp = Path.Combine(Path.GetTempPath(), "lucky-picker-stats-" + Guid.NewGuid().ToString("N") + ".json");
+            try
+            {
+                DrawStatisticsStore.Clear(statsTemp);
+                A("统计：首次累加单人抽取", DrawStatisticsStore.Add(singleHistory, statsTemp));
+                A("统计：连抽每人各计一次", DrawStatisticsStore.Add(multiHistory, statsTemp));
+                var stats = DrawStatisticsStore.Load(statsTemp);
+                A("统计：重复命中按次数累计且可重新读取",
+                  stats.Count == 3
+                  && stats.Single(x => x.name == "甲").count == 2
+                  && stats.Single(x => x.name == "乙").count == 1
+                  && stats.Single(x => x.name == "丙").count == 1,
+                  "甲=2 乙=1 丙=1");
+                A("统计：编号抽取不计入人员次数",
+                  DrawStatisticsStore.Add(new HistoryEntry
+                  {
+                      time = "2026-11-26 00:00:00",
+                      text = "编号：7",
+                      classId = "1",
+                  }, statsTemp)
+                  && DrawStatisticsStore.Load(statsTemp).Sum(x => x.count) == 4);
+                A("统计：班级相同姓名不会串班",
+                  DrawStatisticsStore.Add(MainWindow.CreateDrawHistory("2", new[] { "甲" }), statsTemp)
+                  && DrawStatisticsStore.Load(statsTemp).Count(x => x.name == "甲") == 2);
+
+                File.WriteAllText(statsTemp, "{broken", new UTF8Encoding(false));
+                string corrupt = File.ReadAllText(statsTemp);
+                A("统计：损坏文件不会被静默覆盖",
+                  DrawStatisticsStore.Load(statsTemp).Count == 0 && DrawStatisticsStore.LastError != null
+                  && !DrawStatisticsStore.Add(singleHistory, statsTemp)
+                  && File.ReadAllText(statsTemp) == corrupt);
+                DrawStatisticsStore.Clear(statsTemp);
+                A("统计：重置后为空", DrawStatisticsStore.Load(statsTemp).Count == 0 && DrawStatisticsStore.LastError == null);
+            }
+            catch (Exception ex) { A("统计：持久化与异常保护", false, ex.Message); }
+            finally
+            {
+                try { File.Delete(statsTemp); } catch { }
+                DrawStatisticsStore.Load();
+            }
+
             string temp = Path.Combine(Path.GetTempPath(), "lucky-picker-selftest-" + Guid.NewGuid().ToString("N") + ".json");
             try
             {
@@ -121,7 +169,7 @@ namespace LuckyPickerWpf
             catch (Exception ex) { A("核心：JSON 原子写入与替换", false, ex.Message); }
             finally { try { File.Delete(temp); } catch { } }
 
-            A("版本：1.2.3+25 可提取构建号", UpdateManager.ExtractLastInt("1.2.3+25") == 25);
+            A("版本：1.2.4+26 可提取构建号", UpdateManager.ExtractLastInt("1.2.4+26") == 26);
             A("版本：构建号与显示版本一致", AppVersion.Build == UpdateManager.ExtractLastInt(AppVersion.Display),
               "Build=" + AppVersion.Build + " Display=" + AppVersion.Display);
             var update = UpdateManager.ParseJson("{\"version\":\"9.9.9+999\",\"build\":999,\"setupUrl\":\"https://example.com/setup.exe\",\"setupSha256\":\"ABC123\"}");
@@ -626,11 +674,68 @@ namespace LuckyPickerWpf
                     // 不截图：记录里是真实学生姓名（隐私红线）
                     A("6a2 记录窗口内容区已构建", hw.HistoryContentBuiltForTest,
                       "items=" + hw.HistoryItemCountForTest);
+                    hw.ShowStatisticsForTest();
+                    Pump(250);
+                    int rosterPeople = App.Core.allStudents
+                        .Where(s => s != null && !string.IsNullOrWhiteSpace(s.name))
+                        .Select(s => (s.classId ?? "") + "\u001f" + s.name.Trim())
+                        .Distinct().Count();
+                    A("6e 次数统计页展示当前名单全部人员",
+                      hw.StatisticsContentBuiltForTest && hw.StatisticsRowCountForTest >= rosterPeople,
+                      $"rows={hw.StatisticsRowCountForTest} roster={rosterPeople}");
+                    A("6f 次数统计提供全部班级与班级筛选",
+                      hw.StatisticsClassCountForTest >= (rosterPeople > 0 ? 2 : 1),
+                      "classFilters=" + hw.StatisticsClassCountForTest);
+                    if (hw.StatisticsClassCountForTest > 1)
+                    {
+                        hw.SelectStatisticsClassForTest(1);
+                        Pump(120);
+                        A("6g 班级筛选后仍有对应名单", hw.StatisticsRowCountForTest > 0,
+                          "rows=" + hw.StatisticsRowCountForTest);
+                        hw.ShowStatisticsForTest();
+                        Pump(120);
+                    }
                 }
                 hw?.Close();
                 Pump(300);
                 A("6c 记录窗口引用已释放", win.HistoryWindowForTest == null,
                   "historyWin=" + (win.HistoryWindowForTest == null ? "null" : "非空"));
+
+                string statsUiTemp = Path.Combine(Path.GetTempPath(), "lucky-picker-stats-ui-" + Guid.NewGuid().ToString("N") + ".json");
+                try
+                {
+                    var demoCore = new LuckyCore();
+                    demoCore.Load(new DataFile
+                    {
+                        classes = new Dictionary<string, string> { ["1"] = "示例一班", ["2"] = "示例二班" },
+                        students = new List<Student>
+                        {
+                            new() { name = "甲一", classId = "1" },
+                            new() { name = "乙二", classId = "1" },
+                            new() { name = "丙三", classId = "2" },
+                            new() { name = "丁四", classId = "2" }
+                        }
+                    });
+                    DrawStatisticsStore.Clear(statsUiTemp);
+                    DrawStatisticsStore.Add(MainWindow.CreateDrawHistory("1", new[] { "甲一", "乙二" }, multi: true), statsUiTemp);
+                    DrawStatisticsStore.Add(MainWindow.CreateDrawHistory("1", new[] { "甲一" }), statsUiTemp);
+                    DrawStatisticsStore.Add(MainWindow.CreateDrawHistory("2", new[] { "甲一" }), statsUiTemp);
+                    var demoHistory = new HistoryWindow(win, demoCore, statsUiTemp);
+                    demoHistory.Show();
+                    demoHistory.ShowStatisticsForTest();
+                    Pump(350);
+                    A("6h 次数统计按次数排序且跨班同名分开",
+                      demoHistory.StatisticsRowCountForTest == 5 && demoHistory.StatisticsTopCountForTest == 2,
+                      $"rows={demoHistory.StatisticsRowCountForTest} topCount={demoHistory.StatisticsTopCountForTest}");
+                    A("截图 次数统计（虚构数据）",
+                      SaveShot(demoHistory, Path.Combine(shotRoot, "draw_statistics.png")),
+                      Path.Combine(shotRoot, "draw_statistics.png"));
+                    demoHistory.Close();
+                    Pump(180);
+                }
+                catch (Exception ex) { A("6h 次数统计界面", false, ex.Message); }
+                finally { try { File.Delete(statsUiTemp); } catch { } }
+
                 sw.Close();
                 Pump(900);
                 bool settingsGone = win.SettingsWindowForTest == null;

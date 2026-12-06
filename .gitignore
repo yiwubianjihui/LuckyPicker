@@ -1,4 +1,5 @@
 # ---- 构建产物 ----
+_artifacts/
 desktop/dist/
 dist/
 android/out/
@@ -39,3 +40,12 @@ winui/bin/
 winui/obj/
 wpf/bin/
 wpf/obj/
+
+# ---- 蓝奏云上传凭据（绝不入库）----
+.lanzou_cookie*
+lanzou_cookie*
+lanzou-cookie.json
+
+# ---- 本机发布脚本（内嵌 GitHub token / FTP 口令，绝不入库）----
+tools/build-scripts/
+tools/upload_lanzou.py
