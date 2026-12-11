@@ -15,7 +15,11 @@ node_modules/
 # ---- 真实学生名单（隐私红线！永不入库）----
 students.json
 students-*.json
+students.backup-*.json
+students.*.bak.json
 *名单*.json
+*名单*.xlsx
+*名单*.csv
 
 # ---- 密钥与证书 ----
 *.keystore

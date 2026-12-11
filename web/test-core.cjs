@@ -70,7 +70,8 @@ function createXlsx() {
       check('azure tts blob', blob && blob.size > 1000);
     } catch (e) { check('azure tts blob (EX: ' + e.message + ')', false); }
     try {
-      await TTS.speak('张铭乾');
+      // 这里必须是虚构示例名：本文件随公开仓库发布，真实学生姓名属隐私红线
+      await TTS.speak('张伟');
       check('tts.speak ok', true);
     } catch (e) { check('tts.speak (EX: ' + e.message + ')', false); }
   } else {
