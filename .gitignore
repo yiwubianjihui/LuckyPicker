@@ -20,6 +20,18 @@ students.*.bak.json
 *名单*.json
 *名单*.xlsx
 *名单*.csv
+# 编号副本 / 内部版专用 / 任何写盘残留（students_1.json、students.internal.json、
+# students.json.tmp、students.backup-20261211.json.tmp 等）
+students_*.json
+students.json.*
+students*.tmp
+*.json.tmp
+*.students.tmp
+*.internal.json
+roster.internal.json
+internal-roster*.json
+# 名单工具的临时/中间产物目录（xlsx_to_roster.py 的原子写落点；.tmp/ 已整体忽略）
+.tmp/students*
 
 # ---- 密钥与证书 ----
 *.keystore
@@ -29,6 +41,8 @@ key.properties
 # ---- 日志与临时文件 ----
 *.log
 error.log
+__pycache__/
+*.py[cod]
 TTS_server/temp_speech.mp3
 # 自检截图可能包含真实学生姓名（隐私红线）
 .tmp/

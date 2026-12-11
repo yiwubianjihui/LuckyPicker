@@ -19,7 +19,9 @@
 #   · 备注命中删除标记（默认「暂时删除」等）的行不写入，并逐条打印；
 #   · 读音非空才写 reading 字段；reading 与 name 长度不等 → 报错退出（不截断）；
 #   · 覆盖前把原文件备份为 students.backup-YYYYMMDD.json；
-#   · 写入前用 git check-ignore 校验目标/备份路径确实被忽略，否则拒绝写入。
+#   · 写入前用 git check-ignore 校验目标/备份路径确实被忽略，否则拒绝写入；
+#   · 原子写的临时件落在 .tmp/（被忽略）而不是 students.json.tmp，避免崩溃残留
+#     留下一个未被忽略、含真实姓名的文件。
 #
 # 依赖: 优先用 openpyxl；没有则退回内置的 xlsx 读取器（只依赖标准库
 #       zipfile + xml.etree），因此本机不装第三方库也能跑。
@@ -311,6 +313,45 @@ def require_ignored(rel_path, what):
             "请先在 .gitignore 补一条规则再运行。" % (what, rel_path))
 
 
+def rel_repo(path):
+    """仓库内相对路径（跨盘时 relpath 会抛 ValueError，这里退回绝对路径展示）。"""
+    try:
+        return os.path.relpath(path, ROOT).replace("\\", "/")
+    except ValueError:
+        return path.replace("\\", "/")
+
+
+def atomic_write_ignored(target, text, target_rel):
+    """先写临时件再 rename。临时件必须落在被 git 忽略的位置：以前直接写
+    students.json.tmp，进程被杀就留下一个未被忽略、含真实姓名的文件，
+    之后一次 git add -A 就会把它带进版本库。"""
+    require_ignored(target_rel, "名单文件")
+    tmp = None
+    tmp_dir = os.path.join(ROOT, ".tmp")
+    try:
+        os.makedirs(tmp_dir, exist_ok=True)
+        tmp = os.path.join(tmp_dir, "students.write-%d.tmp" % os.getpid())
+        require_ignored(".tmp/%s" % os.path.basename(tmp), "临时文件")
+    except OSError:
+        tmp = None
+    if tmp is None:  # .tmp 建不出来（只读盘等）→ 退回同目录，但仍要求被忽略
+        tmp = target + ".tmp"
+        require_ignored("%s.tmp" % target_rel, "临时文件")
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, target)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                print("WARN  临时件没删掉：%s（确认它在 .gitignore 覆盖范围内）" % rel_repo(tmp))
+    return rel_repo(tmp)
+
+
 # ---------------------------------------------------------------- 主流程
 def main():
     setup_stdout()
@@ -407,8 +448,8 @@ def main():
         print("\nDRY-RUN：未写入任何文件。")
         return 0
 
-    out_rel = os.path.relpath(args.out, ROOT).replace("\\", "/")
-    if out_rel.startswith(".."):
+    out_rel = rel_repo(os.path.abspath(args.out))
+    if os.path.isabs(out_rel) or out_rel.startswith(".."):
         die("输出路径不在仓库内，请显式指定仓库内的 students.json")
     require_ignored(out_rel, "名单文件")
 
@@ -420,19 +461,17 @@ def main():
             n += 1
             base = "students.backup-%s" % stamp
             backup = os.path.join(os.path.dirname(args.out), "%s-%d.json" % (base, n))
-        b_rel = os.path.relpath(backup, ROOT).replace("\\", "/")
+        b_rel = rel_repo(os.path.abspath(backup))
         require_ignored(b_rel, "备份文件")
         shutil.copy2(args.out, backup)
         print("备份:   %s" % b_rel)
     elif args.backup:
-        require_ignored(os.path.relpath(args.backup, ROOT).replace("\\", "/"), "备份文件")
+        require_ignored(rel_repo(os.path.abspath(args.backup)), "备份文件")
 
     text = json.dumps({"classes": classes, "students": merged}, ensure_ascii=False, indent=2)
-    tmp = args.out + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(text)
-    os.replace(tmp, args.out)
+    tmp = atomic_write_ignored(args.out, text, out_rel)
     print("写入:   %s（%d 人 / %d 个班级条目）" % (out_rel, len(merged), len(classes)))
+    print("        临时件落点: %s（受 .gitignore 保护，崩溃残留不会被 git add 带走）" % tmp)
     print("\n提醒：本文件属隐私红线，不要提交、不要放进 _artifacts/ 等会被上传的目录、")
     print("      不要把内容粘贴到公开渠道。发布前请运行 python tools/privacy_gate.py。")
     return 0
