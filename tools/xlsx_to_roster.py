@@ -11,6 +11,8 @@
 #   python tools/xlsx_to_roster.py "C:\\path\\to\\内部名单.xlsx"
 #   python tools/xlsx_to_roster.py "内部名单.xlsx" --dry-run
 #   python tools/xlsx_to_roster.py "内部名单.xlsx" --keep-empty-classes
+#   python tools/xlsx_to_roster.py "内部名单.xlsx" --allow-no-git   # 明确放弃忽略校验
+#   之后：python tools/privacy_gate.py --release --ref HEAD --artifacts <本轮产物目录>
 #
 # 行为:
 #   · 表头按名字定位列（班级/姓名/性别/读音/备注），不写死列号；
@@ -20,8 +22,12 @@
 #   · 读音非空才写 reading 字段；reading 与 name 长度不等 → 报错退出（不截断）；
 #   · 覆盖前把原文件备份为 students.backup-YYYYMMDD.json；
 #   · 写入前用 git check-ignore 校验目标/备份路径确实被忽略，否则拒绝写入；
+#     判不了（不在 git 仓库/缺 git）同样拒绝写入 —— fail-closed，要放行必须显式
+#     --allow-no-git，且日志里留得下这句警告；
 #   · 原子写的临时件落在 .tmp/（被忽略）而不是 students.json.tmp，避免崩溃残留
-#     留下一个未被忽略、含真实姓名的文件。
+#     留下一个未被忽略、含真实姓名的文件；
+#   · 成功日志只打印真正存在的产物路径：临时件已经 rename 掉了，打它的旧路径会让人
+#     去找一个不存在的文件。
 #
 # 依赖: 优先用 openpyxl；没有则退回内置的 xlsx 读取器（只依赖标准库
 #       zipfile + xml.etree），因此本机不装第三方库也能跑。
@@ -303,11 +309,19 @@ def git_ignored(rel_path):
     return None, False
 
 
-def require_ignored(rel_path, what):
+def require_ignored(rel_path, what, allow_no_git=False):
     ignored, decidable = git_ignored(rel_path)
     if not decidable:
-        print("WARN  无法用 git 判定 %s 的忽略状态（不在 git 仓库或缺 git）：%s" % (what, rel_path))
-        return
+        # 判不了「一定被忽略」就当没忽略：这份文件里是真实姓名，一次 git add -A 就进公开仓库。
+        # 旧版在这里只 WARN 然后继续写，等于把红线保护交给「碰巧在不在 git 仓库」这个偶然条件。
+        if allow_no_git:
+            print("WARN  无法用 git 判定 %s 的忽略状态（不在 git 仓库或缺 git），"
+                  "已按 --allow-no-git 明确要求放行：%s" % (what, rel_path))
+            return
+        die("无法用 git check-ignore 判定 %s 的忽略状态（不在 git 仓库、缺 git，或 git 报错）：%s\n"
+            "        这是含真实姓名的红线文件，判不了就必须被忽略 → 拒绝写入（fail-closed）。"
+            "确认这份副本不会被 git add 带走、并愿意放弃这层保护，再加 --allow-no-git 重跑。"
+            % (what, rel_path))
     if not ignored:
         die("%s %s 未被 .gitignore 忽略，写进去有泄露风险。"
             "请先在 .gitignore 补一条规则再运行。" % (what, rel_path))
@@ -321,22 +335,26 @@ def rel_repo(path):
         return path.replace("\\", "/")
 
 
-def atomic_write_ignored(target, text, target_rel):
+def atomic_write_ignored(target, text, target_rel, allow_no_git=False):
     """先写临时件再 rename。临时件必须落在被 git 忽略的位置：以前直接写
     students.json.tmp，进程被杀就留下一个未被忽略、含真实姓名的文件，
-    之后一次 git add -A 就会把它带进版本库。"""
-    require_ignored(target_rel, "名单文件")
+    之后一次 git add -A 就会把它带进版本库。
+
+    返回值是「没删掉的临时件」而不是临时件本身：os.replace 之后 tmp 已经不存在，
+    旧版把它当成功信息打出来，等于让使用者去找一个根本不在的路径。
+    成功返回 None。"""
+    require_ignored(target_rel, "名单文件", allow_no_git)
     tmp = None
     tmp_dir = os.path.join(ROOT, ".tmp")
     try:
         os.makedirs(tmp_dir, exist_ok=True)
         tmp = os.path.join(tmp_dir, "students.write-%d.tmp" % os.getpid())
-        require_ignored(".tmp/%s" % os.path.basename(tmp), "临时文件")
+        require_ignored(".tmp/%s" % os.path.basename(tmp), "临时文件", allow_no_git)
     except OSError:
         tmp = None
     if tmp is None:  # .tmp 建不出来（只读盘等）→ 退回同目录，但仍要求被忽略
         tmp = target + ".tmp"
-        require_ignored("%s.tmp" % target_rel, "临时文件")
+        require_ignored("%s.tmp" % target_rel, "临时文件", allow_no_git)
     try:
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
@@ -348,8 +366,8 @@ def atomic_write_ignored(target, text, target_rel):
             try:
                 os.remove(tmp)
             except OSError:
-                print("WARN  临时件没删掉：%s（确认它在 .gitignore 覆盖范围内）" % rel_repo(tmp))
-    return rel_repo(tmp)
+                return rel_repo(tmp)
+    return None
 
 
 # ---------------------------------------------------------------- 主流程
@@ -368,6 +386,9 @@ def main():
                     help="备注命中即剔除的子串，可重复；默认 %s" % "/".join(DEFAULT_DROP_MARKERS))
     ap.add_argument("--dry-run", action="store_true", help="只统计不写入")
     ap.add_argument("--force", action="store_true", help="允许覆盖已存在的备份文件")
+    ap.add_argument("--allow-no-git", action="store_true",
+                    help="判不了忽略状态时（不在 git 仓库/缺 git）仍然写入。"
+                         "默认拒绝：这是含真实姓名的红线文件，宁可少写也不能少一层保护")
     args = ap.parse_args()
     drop_markers = args.drop_marker or DEFAULT_DROP_MARKERS
 
@@ -451,7 +472,7 @@ def main():
     out_rel = rel_repo(os.path.abspath(args.out))
     if os.path.isabs(out_rel) or out_rel.startswith(".."):
         die("输出路径不在仓库内，请显式指定仓库内的 students.json")
-    require_ignored(out_rel, "名单文件")
+    require_ignored(out_rel, "名单文件", args.allow_no_git)
 
     if os.path.isfile(args.out):
         stamp = _dt.date.today().strftime("%Y%m%d")
@@ -462,16 +483,19 @@ def main():
             base = "students.backup-%s" % stamp
             backup = os.path.join(os.path.dirname(args.out), "%s-%d.json" % (base, n))
         b_rel = rel_repo(os.path.abspath(backup))
-        require_ignored(b_rel, "备份文件")
+        require_ignored(b_rel, "备份文件", args.allow_no_git)
         shutil.copy2(args.out, backup)
         print("备份:   %s" % b_rel)
     elif args.backup:
-        require_ignored(rel_repo(os.path.abspath(args.backup)), "备份文件")
+        require_ignored(rel_repo(os.path.abspath(args.backup)), "备份文件", args.allow_no_git)
 
     text = json.dumps({"classes": classes, "students": merged}, ensure_ascii=False, indent=2)
-    tmp = atomic_write_ignored(args.out, text, out_rel)
+    residual = atomic_write_ignored(args.out, text, out_rel, args.allow_no_git)
     print("写入:   %s（%d 人 / %d 个班级条目）" % (out_rel, len(merged), len(classes)))
-    print("        临时件落点: %s（受 .gitignore 保护，崩溃残留不会被 git add 带走）" % tmp)
+    print("        临时件走 .tmp/（受 .gitignore 保护），已随 rename 消耗，不留残余路径")
+    if residual:
+        print("WARN    临时件没删掉: %s（确认它在 .gitignore 覆盖范围内，别让 git add 带走）"
+              % residual)
     print("\n提醒：本文件属隐私红线，不要提交、不要放进 _artifacts/ 等会被上传的目录、")
     print("      不要把内容粘贴到公开渠道。发布前请运行 python tools/privacy_gate.py。")
     return 0

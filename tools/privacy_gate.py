@@ -16,9 +16,18 @@
 #
 # 三种口径:
 #   默认      —— 全量读字节；姓名语料拿不到就是失败（见退出码 2）。
-#   --release —— 发版口径：禁止 --fast / --no-names / --allow-partial；连「超过
-#                --max-file-mb 没扫」「zip 里大体积非文本成员没展开」这类完全未验证
-#                的项也判 FAIL。要出包只能跑这个。
+#   --release —— 发版口径：禁止 --fast / --no-names / --allow-partial / --no-artifacts；
+#                必须给 --ref HEAD（扫提交内容而不是工作树）；--artifacts 必须至少指到
+#                一个真实存在的产物（指向不存在的路径记 FAIL，不是提示）。连「超过
+#                --max-file-mb 没扫」这类完全未验证的项也判 FAIL。要出包只能跑这个。
+#                ⚠ 产物范围：--release 只扫**本轮新产出**的那一个目录，不要扫 _artifacts
+#                  全目录。_artifacts 里留着历史构建包（每个 zip 含 8 个 >4MB 的 .NET 运行时
+#                  DLL：coreclr / PresentationFramework / System.*.dll …），它们的成员内容
+#                  从不展开，--release 下就成了 unscanned FAIL —— 任何带运行时的包都必红，
+#                  于是逼人绕开门禁。运行时成员现已进白名单（见 RUNTIME_MEMBER_RE），
+#                  要连它们一起较真就加 --strict-runtime。
+#                  正确写法：python tools/privacy_gate.py --release --ref HEAD \
+#                              --artifacts _artifacts/releases/build-19
 #   --fast    —— 赶时间的自查口径：非 zip 产物只读前 4MB。**这不是通过**：每个被截断的
 #                产物都记一条 partial-scan FAIL，末尾汇总「部分扫描 N 个 / 未验证 X MB」。
 #                确实只想看个大概，再加 --allow-partial 降级为提示。
@@ -33,9 +42,12 @@
 #   P3 明文凭据（GitHub token、cfat_ 之类、AWS、私钥块、JWT、password= / 口令: 赋值、
 #      带账号密码的 URL）不得出现在跟踪文件或产物里
 #   P4 产物按 zip 容器逐成员解压扫描 + 原始字节扫描（utf-8 与 utf-16le 双查姓名）。
-#      文件名含「内部/私有/internal/private」的按内部版对待：姓名记 INFO（预期如此），
-#      凭据仍然 FAIL；名字里没标注的公开/未知产物一律按公开对待（fail-closed）。
+#      文件名含「内部/私有/internal/private」的按内部版对待：姓名与名单类成员路径都记
+#      INFO（预期如此），凭据仍然 FAIL；名字里没标注的公开/未知产物一律按公开对待
+#      （fail-closed）。同一个内部版包里不许 INFO 与 FAIL 并存——那只会逼人绕过门禁。
 #      受跟踪文件里的 zip 容器（xlsx / jar / apk 一类）同样逐成员展开，不再只看外层字节。
+#      OOXML 文本成员里的中文常被写成 XML 数字实体（&#26472;&#26443;），匹配前先还原
+#      （xml_unescape），否则 xlsx 名单 0 命中。
 #
 # 姓名语料（P2 的判定依据）:
 #   默认吃整个「名单家族」：students.json + students.backup-*.json + students.*.bak.json
@@ -58,7 +70,12 @@
 #       （要分享就加 --hide-names）。本脚本自身不含任何姓名与凭据，可以入库。
 #
 # 豁免：--waive-file 指向每行 `类别|路径前缀|原因` 的文本（# 为注释），
-#       用于长期豁免已确认安全的项。豁免清单本身也要保证不含姓名。
+#       只用于长期豁免已确认安全的凭据类误报。roster-name / roster-alias / roster-path
+#       这三类**不接受豁免**（豁免它们等于关掉门禁本身），命中照判失败并单独计数提示。
+#       豁免清单本身也要保证不含姓名。
+#
+# 姓名检查没开（--no-names 或语料为空）时不打印「通过」行：只留结论
+#       「姓名检查未启用 …… 按失败处理」，退出码 2。
 # ================================================================
 from __future__ import annotations
 
@@ -88,6 +105,15 @@ ROSTER_PATH_RE = re.compile(
     r"|[^/]*\.json\.tmp"
     r")$", re.I)
 INTERNAL_HINT_RE = re.compile(r"内部|私有|internal|private|定制", re.I)
+# .NET / WPF 运行时成员：历史构建包里每个 zip 都有 8 个 >4MB 的这类 DLL，合计 70MB+。
+# 它们是微软编译产物，不可能明文躺着本校学生姓名，展开扫描只有耗时没有收益；但 --release
+# 下「没扫」会判 FAIL，于是任何带运行时的包都必红 → 进白名单，用 --strict-runtime 可关。
+# 只白名单运行时本体，应用自己的 DLL（LuckyPicker.dll 一类）不在其中。
+RUNTIME_MEMBER_RE = re.compile(
+    r"(?:^|/)(?:System\.[\w.]+"
+    r"|WindowsBase|PresentationCore|PresentationFramework|PresentationBuildTasks"
+    r"|coreclr|clrjit|hostpolicy|hostfxr|ucrtbase|D3DCompiler_47_cor3|wpfgfx[\w.]*"
+    r"|Microsoft\.[\w.]*(?:Core|CSharp|VisualBasic|IdentityModel|Win32)[\w.]*)\.dll$", re.I)
 TEXTISH_RE = re.compile(
     r"\.(js|json|css|html?|txt|md|xml|svg|tsv|csv|py|ps1|bat|sh|cs|java|kt|dart|"
     r"properties|yml|yaml|map|ini|cfg|conf|tmpl|template)$", re.I)
@@ -102,6 +128,8 @@ CRED_CATEGORY = "credential"
 PATH_CATEGORY = "roster-path"
 PARTIAL_CATEGORY = "partial-scan"
 UNSCANNED_CATEGORY = "unscanned"
+# 这三类是本门禁存在的理由，--waive-file 对它们无效：能豁免姓名就等于没有门禁。
+NON_WAIVABLE = (NAME_CATEGORY, ALIAS_CATEGORY, PATH_CATEGORY)
 
 # 高信噪比特征：二进制里也可以放心搜（随机字节几乎凑不出这些形状）
 CRED_STRICT = [
@@ -143,6 +171,32 @@ PLACEHOLDER_RE = re.compile(
 SEMVER_RE = re.compile(r"^[\\^~><=]*\\d+\\.\\d+(\\.\\d+)?([-+.][\\w.-]+)?$")
 
 CJK_RE = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
+
+# OOXML（xlsx/docx 的 sharedStrings.xml 等）与手写 XML 常把中文写成数字实体：
+# 不解开，姓名正则面对的是纯 ASCII 的「&#26472;」，必然 0 命中。
+_XML_NUM_ENT_RE = re.compile(rb"&#(?:x([0-9a-fA-F]{1,6})|(\d{1,7}));")
+
+
+def xml_unescape(raw):
+    """把 &#NNNN; / &#xNNNN; 还原成 UTF-8 字节。非法码位（超出 Unicode 范围、代理区）
+    原样留着，绝不为一个畸形实体把整段内容弄坏，更不许让门禁崩在这里。"""
+    if b"&#" not in raw:
+        return raw
+
+    def repl(m):
+        hexed, dec = m.group(1), m.group(2)
+        try:
+            cp = int(hexed, 16) if hexed else int(dec)
+        except ValueError:
+            return m.group(0)
+        if cp <= 0 or cp > 0x10FFFF or 0xD800 <= cp <= 0xDFFF:
+            return m.group(0)
+        return chr(cp).encode("utf-8")
+
+    try:
+        return _XML_NUM_ENT_RE.sub(repl, raw)
+    except (re.error, UnicodeEncodeError, MemoryError):
+        return raw
 
 
 def setup_stdout():
@@ -191,6 +245,7 @@ class Scope(object):
         self.allow_partial = allow_partial
         self.partial = []     # (rel, 已扫字节, 总字节, 说法)
         self.unscanned = []   # (rel, 说法)
+        self.runtime = []     # (rel, 成员数, 合计字节)
 
     def note_partial(self, rel, scanned, total, why):
         self.partial.append((rel, scanned, total, why))
@@ -198,8 +253,15 @@ class Scope(object):
     def note_unscanned(self, rel, why):
         self.unscanned.append((rel, why))
 
+    def note_runtime(self, rel, count, total_bytes):
+        """已知运行时成员：白名单跳过，单独成账，不混进 unscanned。"""
+        self.runtime.append((rel, count, total_bytes))
+
     def gap_bytes(self):
         return sum(max(0, t - s) for _, s, t, _ in self.partial)
+
+    def runtime_bytes(self):
+        return sum(t for _, _, t in self.runtime)
 
     def report(self, fnd):
         # 部分扫描：默认即 FAIL（--allow-partial 才降级）；--release 下不给降级。
@@ -223,6 +285,15 @@ class Scope(object):
                 lines.append("  - %s  %s（%s / %s）" % (rel, why, human(scanned), human(total)))
             if len(self.partial) > 10:
                 lines.append("  ...还有 %d 个" % (len(self.partial) - 10))
+        if self.runtime:
+            lines.append("运行时白名单: %d 个产物共 %d 个 .NET/WPF 运行时成员未展开（合计 %s，"
+                         "微软编译产物、不含名单）；要连它们一起较真就加 --strict-runtime"
+                         % (len(self.runtime), sum(c for _, c, _ in self.runtime),
+                            human(self.runtime_bytes())))
+            for rel, count, total in self.runtime[:10]:
+                lines.append("  - %s  %d 个成员 / %s" % (rel, count, human(total)))
+            if len(self.runtime) > 10:
+                lines.append("  ...还有 %d 个产物" % (len(self.runtime) - 10))
         if self.unscanned:
             lines.append("完全未扫: %d 处" % len(self.unscanned))
             for rel, why in self.unscanned[:10]:
@@ -256,15 +327,25 @@ class Findings(object):
         self.items = []
         self.keys = set()
         self.waived = []
+        self.unwaivable = []   # 命中了豁免规则但类别不允许豁免
 
     def add(self, category, where, detail, severity="fail", dedup=None):
         key = dedup or (category, where, detail, severity)
         if key in self.keys:
             return
-        if severity == "fail" and self.is_waived(category, where):
-            self.keys.add(key)
-            self.waived.append((category, where, detail))
-            return
+        if severity == "fail":
+            waived_ok = self.is_waived(category, where)
+            if waived_ok and category in NON_WAIVABLE:
+                # 豁免清单吞掉 roster-name / roster-path 是历史上最省事的一条绕过路径，
+                # 现在只记账不生效：命中照判失败，末尾单独提示有多少条被这样写过。
+                self.keys.add(key)
+                self.unwaivable.append((category, where, detail))
+                self.items.append((category, where, detail, severity))
+                return
+            if waived_ok:
+                self.keys.add(key)
+                self.waived.append((category, where, detail))
+                return
         self.keys.add(key)
         self.items.append((category, where, detail, severity))
 
@@ -370,6 +451,11 @@ def build_res(words):
 def scan_blob(raw, where, names_re, aliases_re, creds, fnd, severity="fail",
               label="", as_text=True):
     """在一段字节上扫姓名与凭据；as_text=True 时额外跑通用凭据形态。"""
+    if as_text:
+        # 文本一律先还原 XML 数字实体再匹配：xlsx / docx 的 sharedStrings.xml 里中文
+        # 常写成 &#26472;&#26443;，不还原就是 0 命中（漏报比误报坏得多）。字面写法
+        # 不受 sub 影响，所以还原后的缓冲覆盖原始缓冲的能力，不会「解完反而看不见」。
+        raw = xml_unescape(raw)
     for rx, cat, desc in ((names_re, NAME_CATEGORY, "姓名"), (aliases_re, ALIAS_CATEGORY, "读音")):
         if not rx:
             continue
@@ -421,7 +507,7 @@ def iter_chunks(path, chunk=1 << 22, overlap=96):
 
 
 # ---------------------------------------------------------------- P1-P3 跟踪文件
-def scan_tracked(ref, names_re, aliases_re, fnd, max_mb, scope):
+def scan_tracked(ref, names_re, aliases_re, fnd, max_mb, scope, allow_runtime=True):
     if ref:
         listing = git(["ls-tree", "-r", "--name-only", "-z", ref])
         read_blob = True
@@ -469,7 +555,8 @@ def scan_tracked(ref, names_re, aliases_re, fnd, max_mb, scope):
                 if zipfile.is_zipfile(target):
                     scan_container(target, rel, names_re, aliases_re, fnd,
                                    severity="fail", label="受跟踪容器",
-                                   fast=scope.fast, scope=scope)
+                                   fast=scope.fast, scope=scope,
+                                   allow_runtime=allow_runtime)
             except (zipfile.BadZipFile, OSError) as e:
                 fnd.add("artifact-error", rel, "受跟踪容器展开失败：%s" % e, "info")
             finally:
@@ -483,16 +570,18 @@ def scan_tracked(ref, names_re, aliases_re, fnd, max_mb, scope):
 
 # ---------------------------------------------------------------- P4 产物 / 容器
 def scan_container(path, rel, names_re, aliases_re, fnd, severity="fail", label="",
-                   fast=False, scope=None):
+                   fast=False, scope=None, allow_runtime=True):
     """展开 zip 家族（zip/apk/aab/xlsx/docx/jar…）逐成员扫。
-    severity/label 由调用方给：公开产物里的姓名是 FAIL，内部版产物是 INFO（预期如此）。"""
+    severity/label 由调用方给：公开产物里的姓名是 FAIL，内部版产物是 INFO（预期如此）。
+    allow_runtime=False（--strict-runtime）时，.NET 运行时成员也按「完全未扫」落账。"""
     kind = label or "容器"
     try:
         zf = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError) as e:
         fnd.add("artifact-error", rel, "%s 打不开：%s" % (kind, e), "info")
         return
-    scanned = skipped = 0
+    scanned = skipped = runtime = 0
+    runtime_bytes = 0
     with zf:
         for info in zf.infolist():
             if info.is_dir():
@@ -500,8 +589,15 @@ def scan_container(path, rel, names_re, aliases_re, fnd, severity="fail", label=
             member = info.filename.replace("\\", "/")
             where = "%s!%s" % (rel, member)
             if ROSTER_PATH_RE.search("/" + member):
-                fnd.add(PATH_CATEGORY, where, "%s内含名单类文件成员" % kind)
+                # 严重度跟着容器走：内部版包里带名单成员是设计如此（INFO），公开包里才是
+                # FAIL。这里以前硬编码 fail，于是内部版产物必然「姓名 INFO + 名单路径 FAIL」
+                # 并存，每次发内部版都要人肉判断这条能不能忽略——门禁不该把人往绕过方向推。
+                fnd.add(PATH_CATEGORY, where, "%s内含名单类文件成员" % kind, severity)
             if not TEXTISH_RE.search("/" + member) and info.file_size > 4 * 1024 * 1024:
+                if allow_runtime and RUNTIME_MEMBER_RE.search("/" + member):
+                    runtime += 1
+                    runtime_bytes += info.file_size
+                    continue  # 运行时本体：不展开，但单独成账，不伪装成「完全未扫」
                 skipped += 1
                 continue  # 大体积非文本成员只查成员名，省时间（落账为「完全未验证」）
             try:
@@ -532,6 +628,12 @@ def scan_container(path, rel, names_re, aliases_re, fnd, severity="fail", label=
                 scanned += 1
             except (zipfile.BadZipFile, OSError, NotImplementedError) as e:
                 fnd.add("artifact-error", where, "成员读不了：%s" % e, "info")
+    if runtime:
+        if scope is not None:
+            scope.note_runtime(rel, runtime, runtime_bytes)
+        else:
+            fnd.add("skip", rel, "%s：%d 个 .NET/WPF 运行时成员未展开（运行时白名单）"
+                    % (kind, runtime), "info")
     if skipped:
         why = "%s：%d 个大体积非文本成员只查了成员名，内容未展开" % (kind, skipped)
         if scope is not None:
@@ -555,13 +657,18 @@ def collect_targets(paths):
     return targets
 
 
-def scan_artifacts(paths, names_re, aliases_re, fnd, max_mb, scope):
+def scan_artifacts(paths, names_re, aliases_re, fnd, max_mb, scope, allow_runtime=True):
     targets = collect_targets(paths)
     count = 0
     for ap in targets:
         rel = rel_show(ap) if os.path.exists(ap) else str(ap).replace("\\", "/")
         if not os.path.isfile(ap):
-            fnd.add("path-missing", rel, "产物路径不存在（检查参数）", "info")
+            # 发版口径下「参数指向的东西根本不存在」不是提示，是失败：否则
+            # --release --artifacts 打错一个目录名也能拿到「完整扫描通过」。
+            fnd.add("path-missing", rel,
+                    "产物路径不存在（检查参数；--release 口径下这算失败）"
+                    if scope.release else "产物路径不存在（检查参数）",
+                    "fail" if scope.release else "info")
             continue
         count += 1
         internal = bool(INTERNAL_HINT_RE.search(rel))
@@ -579,7 +686,7 @@ def scan_artifacts(paths, names_re, aliases_re, fnd, max_mb, scope):
         head = min(size, 4 << 20) if scope.fast else size
         if zipfile.is_zipfile(ap):
             scan_container(ap, rel, names_re, aliases_re, fnd, severity=sev, label=kind,
-                           fast=scope.fast, scope=scope)
+                           fast=scope.fast, scope=scope, allow_runtime=allow_runtime)
         else:
             as_text = bool(TEXTISH_RE.search("/" + rel))
             if head == size:
@@ -595,43 +702,87 @@ def scan_artifacts(paths, names_re, aliases_re, fnd, max_mb, scope):
 
 
 # ---------------------------------------------------------------- 主流程
+RELEASE_HELP = """\
+发版口径（--release）的产物范围约定 —— 踩过的坑，照这个来：
+  1) 只扫本轮新产物那一个目录，不要扫 _artifacts 全目录：
+       python tools/privacy_gate.py --release --ref HEAD --artifacts _artifacts/releases/build-19
+     _artifacts 里留着历史构建包，每个 zip 含 8 个 >4MB 的 .NET 运行时 DLL（coreclr、
+     PresentationFramework、System.*.dll …），扫描器不展开这些大体积非文本成员；--release
+     把「没扫」判 FAIL，于是任何含运行时的包都必红，绿灯永远拿不到 → 逼人绕过门禁。
+     现在这类成员走显式白名单（RUNTIME_MEMBER_RE），只在覆盖度账目里单独计数；
+     要连它们一起较真，加 --strict-runtime（历史包大概率直接不可发布，慎用）。
+  2) --release 必须给 --ref HEAD，必须至少指到一个真实存在的产物；--no-artifacts、
+     --fast、--no-names、--allow-partial 一律拒绝，--roster 需另加 --allow-custom-roster。
+  3) 内部版产物（文件名含「内部/私有/internal」）里的姓名与名单成员按 INFO 对待，公开版
+     按 FAIL；两份都要出包时分别跑一次 --artifacts，别混在一个目录里比结论。
+"""
+
+
 def main():
     setup_stdout()
-    ap = argparse.ArgumentParser(description="发布前隐私门禁（只读）")
+    ap = argparse.ArgumentParser(
+        description="发布前隐私门禁（只读）。--release 的产物范围约定见文末。",
+        epilog=RELEASE_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--artifacts", action="append", default=None,
-                    help="待发布产物目录/文件，可重复；默认 _artifacts")
-    ap.add_argument("--no-artifacts", action="store_true", help="不扫产物")
+                    help="待发布产物目录/文件，可重复；默认 _artifacts。"
+                         "发版请显式指向本轮新产物目录，不要扫 _artifacts 全目录（见文末约定）")
+    ap.add_argument("--no-artifacts", action="store_true",
+                    help="不扫产物（--release 下该开关被拒绝）")
     ap.add_argument("--roster", action="append", default=None,
-                    help="名单 json，可重复；给了就只用这些（覆盖默认的名单家族语料）")
+                    help="名单 json，可重复；给了就只用这些（覆盖默认的名单家族语料）。"
+                         "--release 下需另加 --allow-custom-roster")
+    ap.add_argument("--allow-custom-roster", action="store_true",
+                    help="允许 --release 使用自定义 --roster 语料（会打印醒目告警，"
+                         "因为缩小语料换来的绿灯不代表全家族安全）")
     ap.add_argument("--demo", default=os.path.join(ROOT, "students.demo.json"),
                     help="虚构示例名单（用于豁免同名误报）")
-    ap.add_argument("--ref", default=None, help="扫描指定 rev 的树，而不是工作树")
+    ap.add_argument("--ref", default=None,
+                    help="扫描指定 rev 的树，而不是工作树；--release 必须带（惯例 --ref HEAD）")
     ap.add_argument("--max-file-mb", type=int, default=512)
     ap.add_argument("--fast", action="store_true",
                     help="每个产物只扫前 4MB：属于降级口径，被截断的产物一律记部分扫描")
     ap.add_argument("--allow-partial", action="store_true",
                     help="接受 --fast 的截断，把部分扫描降级为提示（默认不降级）")
     ap.add_argument("--release", action="store_true",
-                    help="发版口径：禁止 --fast/--no-names/--allow-partial，"
+                    help="发版口径：禁止 --fast/--no-names/--allow-partial/--no-artifacts，"
+                         "要求 --ref HEAD 与至少一个真实存在的产物，"
                          "任何完全未扫的位置也判 FAIL")
+    ap.add_argument("--strict-runtime", action="store_true",
+                    help="关掉 .NET/WPF 运行时成员白名单，把它们也记成「完全未扫」")
     ap.add_argument("--no-names", action="store_true",
                     help="跳过姓名检查，只查凭据与路径（此时门禁无法验证名单，判 EXIT=2）")
     ap.add_argument("--hide-names", action="store_true", help="输出里打码姓名，便于分享")
     ap.add_argument("--waive-file", default=None,
-                    help="豁免清单；缺省时自动读 tools/privacy-waivers.txt（存在才读）")
+                    help="豁免清单；缺省时自动读 tools/privacy-waivers.txt（存在才读）。"
+                         "只对凭据等类别生效，roster-name/roster-alias/roster-path 不可豁免")
     ap.add_argument("--no-waivers", action="store_true", help="忽略所有豁免，全量报出来")
     args = ap.parse_args()
 
     scope = Scope(fast=args.fast, release=args.release, allow_partial=args.allow_partial)
     if args.release:
         downgrade = [n for n, on in (("--fast", args.fast), ("--no-names", args.no_names),
-                                     ("--allow-partial", args.allow_partial)) if on]
+                                     ("--allow-partial", args.allow_partial),
+                                     ("--no-artifacts", args.no_artifacts)) if on]
         if downgrade:
             print("ERROR: --release 是发版口径，不接受降级开关 %s。去掉它们重跑。"
                   % " ".join(downgrade), file=sys.stderr)
             return 2
+        if not args.ref:
+            print("ERROR: --release 必须带 --ref HEAD。发版要对『提交出去的那棵树』负责："
+                  "工作树里可能有未提交或还没 git add 的改动，扫工作树拿到的绿灯不代表发布内容。",
+                  file=sys.stderr)
+            return 2
+        if args.roster and not args.allow_custom_roster:
+            print("ERROR: --release 不接受自定义 --roster。显式给定名单会顶掉默认的整个名单家族"
+                  "（students.json + students.backup-*.json + students_*.json …），"
+                  "备份里那些已从现行名单删掉的学生旧姓名就不再参与比对 —— 这种绿灯是缩小语料换来的。"
+                  "确有需要请加 --allow-custom-roster，并在交付说明里写清原因。", file=sys.stderr)
+            return 2
     elif args.allow_partial and not args.fast:
         print("INFO  --allow-partial 只在 --fast 下有意义（全量扫描不存在截断）")
+    elif args.allow_custom_roster and not args.roster:
+        print("INFO  --allow-custom-roster 没配 --roster，本轮仍用默认名单家族语料")
 
     try:
         git(["rev-parse", "--git-dir"])
@@ -659,6 +810,12 @@ def main():
         roster_paths, missing = corpus_paths(args.roster)
         for m in missing:
             print("WARN  指定的名单语料不存在: %s" % rel_show(m))
+        if args.release and args.roster:
+            print("!!  发版口径正在使用自定义语料（--allow-custom-roster）: %s"
+                  % ", ".join(rel_show(p) for p in roster_paths))
+            print("!!  默认名单家族（students.json / students.backup-*.json / students_*.json /"
+                  " students.internal.json）已不参与比对，被删学生的旧姓名本轮查不到；"
+                  "该绿灯只对上面这几份文件负责，交付说明里必须写明。")
         try:
             names, aliases, exempt, per_file = load_names(roster_paths, args.demo)
         except RuntimeError as e:
@@ -682,7 +839,8 @@ def main():
             aliases_re = build_res(aliases)
 
     try:
-        n_files = scan_tracked(args.ref, names_re, aliases_re, fnd, args.max_file_mb, scope)
+        n_files = scan_tracked(args.ref, names_re, aliases_re, fnd, args.max_file_mb, scope,
+                               allow_runtime=not args.strict_runtime)
     except RuntimeError as e:
         print("ERROR: %s" % e, file=sys.stderr)
         return 2
@@ -690,8 +848,14 @@ def main():
 
     if not args.no_artifacts:
         n_scan, n_found = scan_artifacts(args.artifacts or ["_artifacts"], names_re,
-                                        aliases_re, fnd, args.max_file_mb, scope)
+                                         aliases_re, fnd, args.max_file_mb, scope,
+                                         allow_runtime=not args.strict_runtime)
         print("产物文件: 扫了 %d 个（发现 %d 个）" % (n_scan, n_found))
+        if args.release and n_scan == 0:
+            # 「一个产物都没扫到」不能算绿：--release 的意义就是复查本轮要发出去的东西。
+            fnd.add("no-artifact-target", ", ".join(args.artifacts or ["_artifacts"]),
+                    "--release 要求至少有一个真实存在的产物目标；当前参数里没有扫到任何文件"
+                    "（目录名写错、或产物还没构建），等于没查产物", "fail")
 
     scope.report(fnd)
 
@@ -717,13 +881,16 @@ def main():
                 cur = cat
             print("  %s\n      %s" % (where, detail))
     else:
-        extra = ""
-        if scope.partial:
-            extra = "（%d 项部分扫描已按 --allow-partial 降级为提示，名单是否在里面未验证）" \
-                    % len(scope.partial)
-        elif scope.unscanned:
-            extra = "（%d 处完全未扫，见上面覆盖度账目）" % len(scope.unscanned)
-        print("通过：未发现在公开范围内的违规项" + extra)
+        # 姓名检查没开时，这一行整条不打印：贴给别人看的「通过」是最容易被截图带走的一句话，
+        # 判不了的事就不许说它通过（结论行仍会写「姓名检查未启用」并返回 2）。
+        if not names_off:
+            extra = ""
+            if scope.partial:
+                extra = "（%d 项部分扫描已按 --allow-partial 降级为提示，名单是否在里面未验证）" \
+                        % len(scope.partial)
+            elif scope.unscanned:
+                extra = "（%d 处完全未扫，见上面覆盖度账目）" % len(scope.unscanned)
+            print("通过：未发现在公开范围内的违规项" + extra)
     if infos:
         # 同一位置的重复命中（例如内部版安装器里逐个姓名命中）折叠成计数，
         # 否则上百行噪声会让人直接跳过门禁输出。
@@ -740,6 +907,11 @@ def main():
             print("  ...还有 %d 个位置未列出" % (len(shown) - 25))
     if fnd.waived:
         print("豁免 %d 项（--waive-file）" % len(fnd.waived))
+    if fnd.unwaivable:
+        cats = sorted({c for c, _, _ in fnd.unwaivable})
+        print("名单类命中不接受豁免：豁免清单命中 %d 项（%s），已照常判失败。"
+              "名单泄露只能靠删内容解决，不能靠豁免规则压掉。"
+              % (len(fnd.unwaivable), "/".join(cats)))
     print("=" * 64)
 
     if names_off:
