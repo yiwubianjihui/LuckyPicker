@@ -85,7 +85,7 @@ namespace LuckyPickerWpf
         {
             string def = AppConfig.DefaultClassId ?? "";
             if (def.Length == 0) return false;
-            if (!core.classIds.Contains(def))
+            if (!core.HasStudentsInClass(def))
             {
                 App.Log("DEFAULT-CLASS-INVALID: " + def);
                 // 名单为空时可能只是尚未导入或读取失败，先不擦除配置；
@@ -354,7 +354,12 @@ namespace LuckyPickerWpf
         {
             string name = BlockInput.Text.Trim();
             if (name.Length == 0) return;
-            core.AddBlock(name);
+            if (!core.AddBlock(name))
+            {
+                HintText.Text = core.blockedStudents.Contains((core.currentClassId, name))
+                    ? "本班已屏蔽 " + name : "本班名单里没有找到 " + name;
+                return;
+            }
             BlockInput.Text = "";
             RenderBlockChips();
             core.ResetPoolKeepLast();
@@ -366,12 +371,11 @@ namespace LuckyPickerWpf
         {
             var t = ThemeManager.Current;
             BlockChips.Children.Clear();
-            foreach (var n in core.blockNames)
+            foreach (var (classId, name) in core.blockedStudents)
             {
-                string name = n;
                 var chip = new Button
                 {
-                    Content = n + " ✕", FontSize = 12, Padding = new Thickness(11, 4, 11, 4),
+                    Content = name + " · " + core.ClassName(classId) + " ✕", FontSize = 12, Padding = new Thickness(11, 4, 11, 4),
                     Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand,
                     Background = new SolidColorBrush(t.BlockChipBg),
                     Foreground = new SolidColorBrush(t.BlockChipInk),
@@ -379,7 +383,7 @@ namespace LuckyPickerWpf
                     BorderThickness = new Thickness(1),
                     Style = (Style)FindResource("GhostBtn")
                 };
-                chip.Click += (s, e) => { core.RemoveBlock(name); RenderBlockChips(); core.ResetPoolKeepLast(); RefreshPoolStats(); };
+                chip.Click += (s, e) => { core.RemoveBlock(classId, name); RenderBlockChips(); core.ResetPoolKeepLast(); RefreshPoolStats(); };
                 BlockChips.Children.Add(chip);
             }
         }
@@ -755,6 +759,7 @@ namespace LuckyPickerWpf
 
         void SaveDefaultClass(string cid)
         {
+            if (!core.HasStudentsInClass(cid)) return;
             AppConfig.DefaultClassId = cid;
             AppConfig.Save();
             SyncDefaultClassUi();
@@ -798,14 +803,14 @@ namespace LuckyPickerWpf
         void AfterRosterReload(string previousClassId)
         {
             bool defaultValid = !string.IsNullOrEmpty(AppConfig.DefaultClassId)
-                                && core.classIds.Contains(AppConfig.DefaultClassId);
+                                && core.HasStudentsInClass(AppConfig.DefaultClassId);
             if (!string.IsNullOrEmpty(AppConfig.DefaultClassId) && !defaultValid && core.allStudents.Count > 0)
             {
                 AppConfig.DefaultClassId = "";
                 AppConfig.Save();
             }
 
-            bool previousStillExists = core.classIds.Contains(previousClassId);
+            bool previousStillExists = core.HasStudentsInClass(previousClassId);
             bool classChanged = false;
             if (!previousStillExists)
             {
@@ -1065,6 +1070,7 @@ namespace LuckyPickerWpf
                     reading = x.reading,
                     blocked = x.blocked
                 }));
+            var readingSources = rows.ToDictionary(student => student, student => (student.name, student.reading));
 
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
             var countText = new TextBlock
@@ -1244,13 +1250,14 @@ namespace LuckyPickerWpf
                 string? reading = ReadingDialog.Show(dlg, st.name ?? "", st.reading ?? "", text => Speak(text));
                 if (reading == null) return;
                 st.reading = reading;
+                readingSources[st] = (st.name ?? "", st.reading);
                 grid.Items.Refresh();
             };
             bSave.Click += (s, e) =>
             {
                 grid.CommitEdit(DataGridEditingUnit.Cell, true);
                 grid.CommitEdit(DataGridEditingUnit.Row, true);
-                if (SaveRoster(rows, dlg)) dlg.Close();
+                if (SaveRoster(rows, readingSources, dlg)) dlg.Close();
             };
             bCancel.Click += (s, e) => dlg.Close();
             UpdateCount();
@@ -1259,7 +1266,7 @@ namespace LuckyPickerWpf
             return dlg;
         }
 
-        bool SaveRoster(IList<Student> source, Window owner)
+        bool SaveRoster(IList<Student> source, Dictionary<Student, (string Name, string Reading)> readingSources, Window owner)
         {
             var cleaned = new List<Student>();
             var pendingNames = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1275,12 +1282,18 @@ namespace LuckyPickerWpf
                 if (rawClass.Length > 0 && rawClass != cid && rawClass != cid + "班"
                     && !core.classNames.ContainsKey(cid) && !pendingNames.ContainsKey(cid))
                     pendingNames[cid] = rawClass;
+                string reading = RosterImport.CleanCell(raw.reading);
+                if (reading.Length != name.Length || reading == name
+                    || (readingSources.TryGetValue(raw, out var previous)
+                        && RosterImport.CleanCell(previous.Name) != name
+                        && RosterImport.CleanCell(previous.Reading) == reading))
+                    reading = "";
                 cleaned.Add(new Student
                 {
                     name = name,
                     classId = cid,
                     gender = ImportUtil.NormalizeGender(raw.gender),
-                    reading = RosterImport.CleanCell(raw.reading),
+                    reading = reading,
                     blocked = raw.blocked
                 });
             }
@@ -1387,7 +1400,8 @@ namespace LuckyPickerWpf
                         statsText,
                         new TextBlock
                         {
-                            Text = "数据文件：" + LuckyCore.DataPath(),
+                            Text = (LuckyCore.UsesInternalRoster ? "当前名单来自内部名单，编辑会保存到该文件。\n" : "当前名单来自本机名单。\n")
+                                + LuckyCore.DataPath(),
                             FontSize = 11,
                             Foreground = new SolidColorBrush(t.Muted),
                             TextWrapping = TextWrapping.Wrap,

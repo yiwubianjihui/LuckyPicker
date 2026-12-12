@@ -149,6 +149,35 @@ function createXlsx(opts) { return buildZip(xlsxFiles(), opts); }
   check('xlsx local extra field', !!wide && wide[1][0] === '张三');
   check('xlsx bad bytes -> null', Core.parseXlsx(new Uint8Array(Buffer.from('not a zip at all....')), pako) === null);
 
+  // ---- xlsx：OOXML 允许省略 <c r="..."/>，此时按出现顺序定位列（修：合规文件静默导入 0 人） ----
+  const SHEET_NOREF_XML = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+    '<row><c t="s"><v>0</v></c><c t="s"><v>1</v></c><c t="s"><v>2</v></c></row>' +
+    '<row><c t="s"><v>3</v></c><c><v>19</v></c><c t="s"><v>4</v></c></row>' +
+    '<row><c t="inlineStr"><is><t>李四</t></is></c><c><v>18.0</v></c><c t="s"><v>5</v></c></row>' +
+    '<row><c s="1"/><c/><c t="s"><v>5</v></c></row>' +
+    '</sheetData></worksheet>';
+  function xlsxNoRefFiles() {
+    return xlsxFiles().map((f) => (f.name === 'xl/worksheets/sheet1.xml'
+      ? { name: f.name, content: SHEET_NOREF_XML } : f));
+  }
+  const noref = Core.parseXlsx(new Uint8Array(buildZip(xlsxNoRefFiles(), { deflate: true })), pako);
+  check('xlsx without r= keeps column order', !!noref && noref.length === 4 &&
+    noref[0][0] === '姓名' && noref[1][0] === '张三' && noref[1][1] === '19' && noref[1][2] === '男' &&
+    noref[2][0] === '李四' && noref[2][2] === '女' &&
+    noref[3].length === 3 && noref[3][0] === '' && noref[3][1] === '' && noref[3][2] === '女');
+  const norefStudents = Core.buildStudents(noref, { header: true, name: 0, cls: 1, gender: 2 });
+  check('xlsx without r= actually imports people', norefStudents.length === 2 &&
+    norefStudents[0].name === '张三' && norefStudents[0].classId === '19' && norefStudents[1].gender === '女');
+  // 同一行里 r= 有/无混排（真实导出工具会这么写）：有 r= 的按 ref 落位，其后的继续顺序递增
+  const SHEET_MIX_XML = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+    '<row><c r="A1" t="s"><v>3</v></c><c t="s"><v>4</v></c><c t="s"><v>5</v></c></row>' +
+    '</sheetData></worksheet>';
+  const mixFiles = xlsxFiles().map((f) => (f.name === 'xl/worksheets/sheet1.xml'
+    ? { name: f.name, content: SHEET_MIX_XML } : f));
+  const mixed = Core.parseXlsx(new Uint8Array(buildZip(mixFiles, { deflate: true })), pako);
+  check('xlsx mixed r= / no r=', !!mixed && mixed.length === 1 && mixed[0][0] === '张三' &&
+    mixed[0][1] === '男' && mixed[0][2] === '女');
+
   const students = Core.buildStudents(xrows, { header: true, name: 0, cls: 1, gender: 2 });
   check('buildStudents', students.length === 2 && students[0].name === '张三' && students[0].classId === '19' && students[0].gender === '男');
 
@@ -156,6 +185,52 @@ function createXlsx(opts) { return buildZip(xlsxFiles(), opts); }
   const picked = Core.pickMany(pool, 3);
   check('pickMany distinct', picked.length === 3 && new Set(picked.map(p => p.name)).size === 3);
   check('pickOne', pool.includes(Core.pickOne(pool)));
+
+  // ---- 随机编号：与 wpf/MainWindow.DrawNumber 对齐（闭区间、默认 1~50、不重复池按范围重建）----
+  check('drawNumber single value', Core.drawNumber({ key: '', pool: [] }, 7, 7, true) === 7);
+  (function () {
+    const box = { key: '', pool: [] };
+    let inRange = true;
+    for (let i = 0; i < 300; i++) { const n = Core.drawNumber(box, 1, 50, false); if (!(n >= 1 && n <= 50)) inRange = false; }
+    return check('drawNumber repeat-mode stays in [lo,hi]', inRange);
+  })();
+  check('drawNumber swap inverted range', (function () {
+    const box = { key: '', pool: [] };
+    for (let i = 0; i < 40; i++) { const n = Core.drawNumber(box, 50, 1, false); if (!(n >= 1 && n <= 50)) return false; }
+    return box.key === '1-50';
+  })());
+  check('drawNumber no-repeat exhausts the range', (function () {
+    const box = { key: '', pool: [] };
+    const seen = [];
+    for (let i = 0; i < 5; i++) seen.push(Core.drawNumber(box, 1, 5, true));
+    return new Set(seen).size === 5 && box.pool.length === 0;
+  })());
+  check('drawNumber no-repeat refills when exhausted', (function () {
+    const box = { key: '', pool: [] };
+    const seen = [];
+    for (let i = 0; i < 6; i++) seen.push(Core.drawNumber(box, 1, 5, true));
+    const first5 = seen.slice(0, 5);
+    return new Set(first5).size === 5 && seen[5] >= 1 && seen[5] <= 5 && box.pool.length === 4;
+  })());
+  check('drawNumber range change resets pool', (function () {
+    const box = { key: '', pool: [] };
+    for (let i = 0; i < 5; i++) Core.drawNumber(box, 1, 5, true);
+    const n = Core.drawNumber(box, 1, 9, true);
+    return n >= 1 && n <= 9 && box.key === '1-9' && box.pool.length === 8;
+  })());
+  check('drawNumber repeat-mode ignores the pool', (function () {
+    const box = { key: '1-5', pool: [1] };
+    Core.drawNumber(box, 1, 5, false);
+    return box.pool.length === 1;
+  })());
+  check('drawNumber rejects non-numeric', isNaN(Core.drawNumber({ key: '', pool: [] }, 'a', 5, true)) &&
+    isNaN(Core.drawNumber(null, 1, 5, true)));
+  check('number record keeps stats clean', (function () {
+    const e = { time: History.now(), text: '编号：3（范围 1~5）', classId: '19', names: [] };
+    const before = Stats.rows([{ name: '张三', classId: '19' }], '', (id) => id);
+    return History.valid(e) && e.names.length === 0 && Stats.addEntry(e) === true &&
+      JSON.stringify(Stats.rows([{ name: '张三', classId: '19' }], '', (id) => id)) === JSON.stringify(before);
+  })());
   check('default data is demo roster', DEFAULT_DATA.students.length === 50);
 
   // ---- 抽选记录 ----

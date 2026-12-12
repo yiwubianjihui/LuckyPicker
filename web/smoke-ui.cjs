@@ -237,7 +237,94 @@ function phase9() {
     doc.querySelector('.note').textContent.indexOf(
       lp.state.storageOk ? '保存在本机浏览器' : '禁用本地存储') >= 0);
 
-  clientScene();
+  // 9x) 底部下载条遮挡：网页版必须预留等高空间，客户端隐藏该条时不预留
+  const reserved = /^body\.dl-space\s*\{[^}]*padding-bottom:\s*calc\((\d+)px/m.exec(html);
+  const reservedMobile = /max-width:\s*520px[^{]*\{[^@]*?body\.dl-space\s*\{[^}]*padding-bottom:\s*calc\((\d+)px/.exec(html);
+  check('index.html reserves bottom space for the fixed download bar',
+    !!reserved && Number(reserved[1]) >= 70 && !!reservedMobile && Number(reservedMobile[1]) >= 60);
+  check('body gets dl-space while the bar is visible', doc.body.classList.contains('dl-space'));
+
+  // 9y) 随机编号（对齐 wpf/MainWindow.OnRandomNumber）：入口 + 弹窗默认值 + 非法入参 + 落定与记录口径
+  const alerts = [];
+  w.alert = (m) => { alerts.push(String(m)); };
+  check('number button rendered next to pick buttons', !!doc.getElementById('numBtn') &&
+    doc.getElementById('numBtn').parentNode.className.indexOf('action-row') >= 0);
+  click(doc.getElementById('numBtn'));
+  check('number dialog opens', !!doc.getElementById('numGo') && !!doc.getElementById('numLo') &&
+    !!doc.getElementById('numHi') && !!doc.getElementById('numNoRepeat'));
+  check('number dialog defaults to 1~50 with no-repeat on', doc.getElementById('numLo').value === '1' &&
+    doc.getElementById('numHi').value === '50' && doc.getElementById('numNoRepeat').checked === true);
+  doc.getElementById('numLo').value = 'abc';
+  click(doc.getElementById('numGo'));
+  check('invalid range warns and keeps the dialog', alerts.length === 1 &&
+    /有效的数字范围/.test(alerts[0]) && !!doc.getElementById('numGo') && lp.History.load().length === 0);
+  check('onBack closes number dialog', lp.onBack() === true && !doc.getElementById('numGo') &&
+    lp.onBack() === false);
+  const statsBeforeNumber = lp.Stats.load().reduce((a, b) => a + b.count, 0);
+  click(doc.getElementById('numBtn'));
+  doc.getElementById('numLo').value = '7';      // 故意反着填：WPF 语义是自动交换
+  doc.getElementById('numHi').value = '3';
+  click(doc.getElementById('numGo'));
+  const numText = doc.getElementById('pickedName').textContent;
+  const numHint = doc.getElementById('hint').textContent;
+  const numEntry = lp.History.load()[0];
+  check('number lands in swapped range 3~7', /^\d+$/.test(numText) && Number(numText) >= 3 && Number(numText) <= 7);
+  check('number hint matches wpf wording', numHint === '√ 已生成编号：' + numText + '（范围 3 ~ 7）');
+  check('number clears multi chips', doc.querySelectorAll('#multiNames .chip').length === 0);
+  check('number dialog closed after generate', !doc.getElementById('numGo'));
+  check('number writes a record with empty names', !!numEntry && numEntry.names.length === 0 &&
+    numEntry.text === '编号：' + numText + '（范围 3~7）' && numEntry.classId === lp.state.classId);
+  check('number excluded from per-person stats',
+    lp.Stats.load().reduce((a, b) => a + b.count, 0) === statsBeforeNumber);
+  check('history tab shows the number row with zero people', (function () {
+    click(doc.getElementById('btnHistory'));
+    const wrap = doc.querySelector('#hBody .hist-wrap');
+    const tr = wrap && wrap.querySelector('tbody tr');
+    const cells = tr ? Array.prototype.map.call(tr.querySelectorAll('td'), (t) => t.textContent) : [];
+    const ok = cells.length === 4 && cells[2] === '0' &&
+      cells[3] === '编号：' + numText + '（范围 3~7）';
+    click(doc.getElementById('hClose'));
+    return ok;
+  })());
+  click(doc.getElementById('numBtn'));
+  doc.getElementById('numLo').value = '1';
+  doc.getElementById('numHi').value = '2';
+  click(doc.getElementById('numGo'));
+  const second = doc.getElementById('pickedName').textContent;
+  click(doc.getElementById('numBtn'));
+  doc.getElementById('numLo').value = '1';
+  doc.getElementById('numHi').value = '2';
+  click(doc.getElementById('numGo'));
+  const third = doc.getElementById('pickedName').textContent;
+  check('no-repeat numbers do not collide inside a range',
+    second !== third && ['1', '2'].indexOf(second) >= 0 && ['1', '2'].indexOf(third) >= 0);
+
+  // 9z) 浏览器导出后必须摘掉临时 <a download>（只 revoke 会残留节点）
+  const anchorBefore = doc.querySelectorAll('a[download]').length;
+  const revoked = [];
+  w.URL.createObjectURL = () => 'blob:smoke';
+  w.URL.revokeObjectURL = (u) => { revoked.push(u); };
+  const savedOk = lp.Host.saveFile('smoke.txt', 'hello', 'text/plain', null);
+  check('browser saveFile appends a download anchor', savedOk === true &&
+    doc.querySelectorAll('a[download]').length === anchorBefore + 1);
+  setTimeout(() => {
+    check('browser saveFile revokes url', revoked.length === 1 && revoked[0] === 'blob:smoke');
+    check('browser saveFile removes the anchor node',
+      doc.querySelectorAll('a[download]').length === anchorBefore);
+    // 导入用的 file input 必须挂在 DOM 上（未 attach 的 input 在部分 Android WebView 不弹选择器）
+    click(doc.getElementById('btnEditor'));
+    click(doc.getElementById('impBtn'));
+    const imp = doc.getElementById('importFile');
+    check('import input is mounted in the DOM', !!imp && imp.parentNode === doc.body &&
+      imp.type === 'file' && /\.xlsx/.test(imp.accept));
+    check('import input reused without stacking listeners', (function () {
+      click(doc.getElementById('impBtn'));
+      return doc.querySelectorAll('#importFile').length === 1 && doc.getElementById('importFile') === imp &&
+        typeof imp.onchange === 'function';
+    })());
+    if (doc.getElementById('closeBtn')) click(doc.getElementById('closeBtn'));
+    clientScene();
+  }, 2300);
 }
 
 // ---- 10) Android 客户端场景：下载条隐藏、桥接导出/外链、默认班级直接进入、示例数据不复活 ----
@@ -278,6 +365,7 @@ function clientScene() {
     check('default class enters directly', lp2.state.classId === '7' && !d2.querySelector('.class-grid'));
     check('download bar hidden in client',
       d2.querySelector('.dl-bar').style.display === 'none' && !d2.getElementById('bannerDl'));
+    check('client keeps normal bottom padding', !d2.body.classList.contains('dl-space'));
     check('durable storage reported', lp2.state.storageOk === true);
     click(d2.getElementById('pickBtn'));
     setTimeout(() => {

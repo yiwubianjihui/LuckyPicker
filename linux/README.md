@@ -14,21 +14,24 @@
 ```bash
 unzip LuckyPicker-linux-x64.zip
 cd LuckyPicker-linux-x64
-chmod +x lucky-picker start.sh   # zip 解压后可能需要恢复执行权限
+chmod +x lucky-picker start.sh install.sh chrome_crashpad_handler
 ./start.sh
 ```
 
-> `start.sh` 使用 `--no-sandbox` 启动（避免部分发行版缺少 setuid sandbox 的问题）。
+便携版和用户级安装使用系统的非特权用户命名空间启动 Chromium 沙箱。系统禁止非特权用户命名空间时，可使用下面的系统级安装方式。
 
 ## 安装到系统（可选）
 
 ```bash
-sudo mkdir -p /opt/lucky-picker
-sudo cp -r LuckyPicker-linux-x64/* /opt/lucky-picker/
-sudo chmod +x /opt/lucky-picker/lucky-picker
-# 桌面入口（按实际路径调整 Exec/Icon 行）
-cp /opt/lucky-picker/lucky-picker.desktop ~/.local/share/applications/
+./install.sh              # 当前用户，写入应用菜单
+sudo ./install.sh --system  # /opt/lucky-picker，配置系统级 Chromium 沙箱
 ```
+
+## 从源码打包
+
+在仓库根目录运行 `python tools/sync_web.py`，然后执行
+`python tools/pack_linux.py <Electron Linux x64 zip>`。也可通过 `ELECTRON_ZIP` 指定运行时，
+或将它放在 `linux/_dl/electron-linux-x64.zip`。默认产物为 `linux/dist/LuckyPicker-linux-x64.zip`。
 
 ## 说明
 
@@ -36,4 +39,3 @@ cp /opt/lucky-picker/lucky-picker.desktop ~/.local/share/applications/
 - 在线语音：微软神经语音（Azure Speech REST，内置直连，无需密钥）→ 百度翻译 → 系统语音；
   「语音设置」里可切换音色（晓晓/云希/云扬）与在线源。
 - 系统语音依赖 Chromium 的语音合成（可能需要 speech-dispatcher 等组件）；在线语音无需任何系统组件。
-- 在无桌面环境的服务器上请使用 `./lucky-picker --no-sandbox --disable-gpu` 加 X 转发或 Wayland。

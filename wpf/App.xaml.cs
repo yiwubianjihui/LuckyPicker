@@ -10,7 +10,6 @@ namespace LuckyPickerWpf
         public static LuckyCore Core = new();
         public static bool BootMinimized;
         public static bool SelfTestMode;
-        static bool Loaded;
         static System.Threading.Mutex? singleMutex;
         public static MainWindow? MainWin;
 
@@ -88,20 +87,7 @@ namespace LuckyPickerWpf
             ClassIslandPush.Enabled = AppConfig.ClassIslandPushEnabled;
             ThemeManager.Apply(AppConfig.Theme);
             Log("S2");
-            // 内部版：发布包内附 internal.txt 标记时，直接以包内名单为准（系统数据目录可能无写权限）
-            try
-            {
-                string flag = Path.Combine(AppContext.BaseDirectory, "internal.txt");
-                string packed = Path.Combine(AppContext.BaseDirectory, "students.json");
-                if (File.Exists(flag) && File.Exists(packed))
-                {
-                    var df = System.Text.Json.JsonSerializer.Deserialize<DataFile>(File.ReadAllText(packed));
-                    if (df != null && df.students != null && df.students.Count > 0) { Core.Load(df); Loaded = true; }
-                }
-            }
-            catch { }
-            string? rosterLoadError = null;
-            if (!Loaded) Core.Load(LuckyCore.LoadDataFile(out rosterLoadError));
+            Core.Load(LuckyCore.LoadDataFile(out string? rosterLoadError));
             Log("S3");
             BootMinimized = e.Args != null && Array.Exists(e.Args,
                 a => string.Equals(a, AutoStart.BootArg, StringComparison.OrdinalIgnoreCase));

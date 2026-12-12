@@ -494,16 +494,20 @@ def scan_blob(raw, where, names_re, aliases_re, creds, fnd, severity="fail",
                 dedup=(CRED_CATEGORY, loc, vtext[:24]))
 
 
-def iter_chunks(path, chunk=1 << 22, overlap=96):
+def iter_stream_chunks(stream, chunk_size=1 << 22, overlap=96):
+    tail = b""
+    while True:
+        buf = stream.read(chunk_size)
+        if not buf:
+            break
+        yield tail + buf
+        tail = buf[-overlap:]
+
+
+def iter_chunks(path):
     """分块读大文件，块间留 overlap 字节避免跨界漏检（重复命中由 Findings 去重）。"""
     with open(path, "rb") as f:
-        tail = b""
-        while True:
-            buf = f.read(chunk)
-            if not buf:
-                break
-            yield tail + buf
-            tail = buf[-overlap:]
+        yield from iter_stream_chunks(f)
 
 
 # ---------------------------------------------------------------- P1-P3 跟踪文件
@@ -578,7 +582,8 @@ def scan_container(path, rel, names_re, aliases_re, fnd, severity="fail", label=
     try:
         zf = zipfile.ZipFile(path)
     except (zipfile.BadZipFile, OSError) as e:
-        fnd.add("artifact-error", rel, "%s 打不开：%s" % (kind, e), "info")
+        fnd.add("artifact-error", rel, "%s 打不开：%s" % (kind, e),
+                "fail" if scope and scope.release else "info")
         return
     scanned = skipped = runtime = 0
     runtime_bytes = 0
@@ -598,16 +603,12 @@ def scan_container(path, rel, names_re, aliases_re, fnd, severity="fail", label=
                     runtime += 1
                     runtime_bytes += info.file_size
                     continue  # 运行时本体：不展开，但单独成账，不伪装成「完全未扫」
-                skipped += 1
-                continue  # 大体积非文本成员只查成员名，省时间（落账为「完全未验证」）
+                if not scope or not scope.release:
+                    skipped += 1
+                    continue
             try:
                 with zf.open(info) as fh:
-                    read = 0
-                    while True:
-                        buf = fh.read(1 << 22)
-                        if not buf:
-                            break
-                        read += len(buf)
+                    for index, buf in enumerate(iter_stream_chunks(fh)):
                         # 单成员也讲覆盖度：--fast 时超过 4MB 的成员只读头部就停
                         try:
                             buf.decode("utf-8")
@@ -617,17 +618,18 @@ def scan_container(path, rel, names_re, aliases_re, fnd, severity="fail", label=
                         else:
                             scan_blob(buf, where, names_re, aliases_re, CRED_STRICT, fnd,
                                       severity=severity, label=kind, as_text=True)
-                        if fast and read >= (4 << 20) and info.file_size > read:
+                        if fast and index == 0 and info.file_size > len(buf):
                             fnd.add(PARTIAL_CATEGORY, where,
                                     "--fast：成员只读了前 %s / 共 %s（未验证 %s）"
-                                    % (human(read), human(info.file_size),
-                                       human(max(0, info.file_size - read))),
+                                    % (human(len(buf)), human(info.file_size),
+                                       human(info.file_size - len(buf))),
                                     "info" if (scope and scope.allow_partial and
                                                 not scope.release) else "fail")
                             break
                 scanned += 1
-            except (zipfile.BadZipFile, OSError, NotImplementedError) as e:
-                fnd.add("artifact-error", where, "成员读不了：%s" % e, "info")
+            except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError) as e:
+                fnd.add("artifact-error", where, "成员读不了：%s" % e,
+                        "fail" if scope and scope.release else "info")
     if runtime:
         if scope is not None:
             scope.note_runtime(rel, runtime, runtime_bytes)
@@ -673,7 +675,7 @@ def scan_artifacts(paths, names_re, aliases_re, fnd, max_mb, scope, allow_runtim
         count += 1
         internal = bool(INTERNAL_HINT_RE.search(rel))
         kind = "内部版" if internal else "公开/未标注"
-        sev = "info" if internal else "fail"
+        sev = "info" if internal and not scope.release else "fail"
         size = os.path.getsize(ap)
         if size > max_mb * 1024 * 1024:
             scope.note_unscanned(rel, "产物 %s 超过 --max-file-mb（%s），未扫描"

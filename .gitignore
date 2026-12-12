@@ -3,6 +3,7 @@ _artifacts/
 desktop/dist/
 dist/
 android/out/
+android/out-*/
 linux/dist/
 linux/_dl/
 site/files/

@@ -85,9 +85,13 @@ FTP：`47.238.193.61`，上传到 `/LuckyRandom/download/<文件名>`。
 
 注意：经典 WinForms 版已冻结——不要再为它打新 build 标（内容与版本号必须一致）。
 
-### 发布流水线（脚本化）
-- 内部版：`E:\Files\内部版\build-internal.ps1`（Excel 名单 → publish → 打包 → 安装器 → 静默安装校验）
-- 正式版：publish → pack（交付 zip / app.zip / update.json）→ compile.ps1（安装器）→ lr（size 校验）→ Release → 线上核验（下载页 / update.json / SHA）
+### 内部名单部署
+
+安装同一个 Windows 发布包。退出幸运摇人器，将内部名单 JSON 单独放到当前用户的
+`%LOCALAPPDATA%\LuckyPicker\students.internal.json`，再启动。程序优先使用这份文件中的班级、
+学生与读音，名单管理中的保存、导入和备份也以它为准。移走该文件并重启，即可恢复使用本机名单。
+软件继续从 `https://lr.yibianhui.cn/update.json` 更新，升级不写入用户数据目录。
+内部名单文件单独交付给有权限的使用者。
 
 ### 再次踩过/防住的坑
 - **Release 资产脚本**：api() 函数签名必须含 hdr 参数，否则 POST 带 Content-Type 会 TypeError，表现为后续 404，极难察觉。

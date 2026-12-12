@@ -209,6 +209,9 @@ table.grid tr:focus-within input { border-color: var(--stroke-hover); }
   padding: 8px 12px 8px 18px; box-shadow: 0 10px 26px rgba(15,23,42,0.18);
   font-size: 0.85rem; color: var(--sub); white-space: nowrap;
 }
+/* 网页版这条是 fixed 定位，会永久压住滚动到底的最后一行（屏蔽名单说明）。
+   app.js 只在下载条可见时给 body 挂 .dl-space 预留等高空间，客户端隐藏该条后不预留。 */
+body.dl-space { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 .dl-bar a {
   display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
   background: var(--accent); color: var(--surface); font-weight: 700;
@@ -216,7 +219,7 @@ table.grid tr:focus-within input { border-color: var(--stroke-hover); }
 }
 .dl-bar a:active { transform: scale(0.97); }
 .dl-bar.client { display: none; }
-@media (max-width: 520px) { .dl-bar { bottom: calc(10px + env(safe-area-inset-bottom)); padding: 6px 10px; } .dl-bar .txt { display: none; } }
+@media (max-width: 520px) { .dl-bar { bottom: calc(10px + env(safe-area-inset-bottom)); padding: 6px 10px; } .dl-bar .txt { display: none; } body.dl-space { padding-bottom: calc(76px + env(safe-area-inset-bottom)); } }
 
 #lpBallMenu {
   position: fixed; z-index: 95; background: var(--surface); border: 1px solid var(--stroke);

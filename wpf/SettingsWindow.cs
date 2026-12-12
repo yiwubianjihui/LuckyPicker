@@ -401,7 +401,7 @@ namespace LuckyPickerWpf
             {
                 // 首项是显式的"不设默认"，避免未配置时静默显示第一个班级造成误导
                 defaultClassCombo.Items.Add(new ComboBoxItem { Content = "不设默认（启动时询问）", Tag = "" });
-                foreach (var id in App.Core.classIds)
+                foreach (var id in App.Core.classIds.Where(App.Core.HasStudentsInClass))
                 {
                     string label = App.Core.ClassName(id);
                     defaultClassCombo.Items.Add(new ComboBoxItem { Content = label, Tag = id });
@@ -422,8 +422,8 @@ namespace LuckyPickerWpf
                         onDefaultClassChanged("");
                     }
                 };
-                int sel = App.Core.classIds.IndexOf(AppConfig.DefaultClassId);
-                defaultClassCombo.SelectedIndex = sel >= 0 ? sel + 1 : 0;
+                defaultClassCombo.SelectedItem = defaultClassCombo.Items.Cast<ComboBoxItem>()
+                    .FirstOrDefault(item => Equals(item.Tag, AppConfig.DefaultClassId)) ?? defaultClassCombo.Items[0];
             }
             catch { }
             Grid.SetColumn(defaultClassCombo, 0);

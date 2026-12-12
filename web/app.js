@@ -319,6 +319,9 @@
         var cells = [];
         var inner = rowParts[rp];
         var cStart = 0;
+        // OOXML 里 <c> 的 r= 是可选属性（缺省时按文档顺序定位）。没有它就不能丢单元格，
+        // 否则合规但省略 r= 的 xlsx 会静默导入 0 人，所以按「上一列 +1」兜底。
+        var seqCol = 0;
         while (inner) {
           var ca = tagAt(inner, 'c', cStart);
           if (ca < 0) break;
@@ -355,7 +358,11 @@
           }
           if (refM) {
             var idx = colIndex(refM[1]);
-            if (idx >= 0) { while (cells.length <= idx) cells.push(''); cells[idx] = val; }
+            if (idx >= 0) { while (cells.length <= idx) cells.push(''); cells[idx] = val; seqCol = idx + 1; }
+          } else {
+            while (cells.length <= seqCol) cells.push('');
+            cells[seqCol] = val;
+            seqCol++;
           }
         }
         var hasAny = false;
@@ -392,6 +399,30 @@
         copy.splice(idx, 1);
       }
       return out;
+    },
+    // 随机编号：与 wpf/MainWindow.xaml.cs 的 DrawNumber 逐条对齐
+    //   · 取值范围是闭区间 [lo, hi]（WPF 用 rndShared.Next(lo, hi + 1)）
+    //   · lo > hi 时由调用方交换（WPF 在弹窗里交换后再调用）
+    //   · box = { key: 'lo-hi', pool: [] }：范围变化即重建池（WPF 的 numPoolKey 语义）
+    //   · noRepeat=true：池空先按区间重填，再随机取出并移除（抽过的编号不再出现）
+    //   · noRepeat=false：每次独立取值，不动池
+    // 返回整数；入参非法时返回 NaN，由调用方提示。
+    drawNumber: function (box, lo, hi, noRepeat) {
+      if (!box) return NaN;
+      var a = Math.floor(Number(lo)), b = Math.floor(Number(hi));
+      if (!isFinite(a) || !isFinite(b)) return NaN;
+      if (a > b) { var t = a; a = b; b = t; }
+      var key = a + '-' + b;
+      if (box.key !== key || Object.prototype.toString.call(box.pool) !== '[object Array]') {
+        box.key = key;
+        box.pool = [];
+      }
+      if (!noRepeat) return a + Math.floor(Math.random() * (b - a + 1));
+      if (!box.pool.length) {
+        for (var i = a; i <= b; i++) box.pool.push(i);
+      }
+      var at = Math.floor(Math.random() * box.pool.length);
+      return box.pool.splice(at, 1)[0];
     }
   };
 
@@ -521,7 +552,11 @@
         a.download = String(name || 'file.txt');
         document.body.appendChild(a);
         a.click();
-        setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 2000);
+        setTimeout(function () {
+          try { URL.revokeObjectURL(url); } catch (e) {}
+          // 只 revoke 不摘节点：导出几次就在 body 末尾留下几个隐形 <a>（历史记录窗口里还会被算进可点元素）
+          try { if (a.parentNode) a.parentNode.removeChild(a); } catch (e) {}
+        }, 2000);
         return true;
       } catch (e) { return false; }
     },
@@ -1310,7 +1345,8 @@
     defaultClassId: null, // 默认班级：设置后启动直接进入，不再询问
     seeded: false,        // 是否已写入过名单（防止清空后示例数据复活）
     animating: false,
-    storageOk: true
+    storageOk: true,
+    numBox: { key: '', pool: [] }   // 随机编号「不重复」池（对齐 wpf numPool/numPoolKey）
   };
 
   // 屏蔽项：新数据按「班级+姓名」，旧数据（纯姓名）继续按姓名生效
@@ -1490,6 +1526,7 @@
       '<div class="action-row">' +
       '  <button class="btn btn-primary" id="pickBtn" type="button">抽一人</button>' +
       '  <button class="btn btn-blue" id="multiBtn" type="button">连抽五人</button>' +
+      '  <button class="btn btn-ghost" id="numBtn" type="button">随机编号</button>' +
       '</div>' +
       '<div class="blocklist-area">' +
       '  <div class="blocklist-title">屏蔽名单</div>' +
@@ -1547,6 +1584,7 @@
 
     document.getElementById('pickBtn').addEventListener('click', pickOne);
     document.getElementById('multiBtn').addEventListener('click', function () { pickMultiple(5); });
+    document.getElementById('numBtn').addEventListener('click', showNumberModal);
     document.getElementById('resetPool').addEventListener('click', function () {
       if (confirm('确定要重置不重复池吗？')) {
         refreshPool();
@@ -1665,8 +1703,11 @@
   function setPickEnabled(on) {
     var p = document.getElementById('pickBtn');
     var m = document.getElementById('multiBtn');
+    var nb = document.getElementById('numBtn');
     if (p) p.disabled = !on;
     if (m) m.disabled = !on;
+    // 动画期间一起禁用：否则随机编号会先落定，再被动画回调覆写结果区
+    if (nb) nb.disabled = !on;
   }
   function stopAnim() {
     if (animTimer) { clearInterval(animTimer); animTimer = null; }
@@ -1760,6 +1801,66 @@
     state.hint = state.noRepeat && !state.pool.length ? '连抽完成，池已空，下次将提示重置' : '★ 连抽 ' + chosen.length + ' 人完成';
     animate(chosen);
   }
+
+  // ---------- 随机编号（对齐 wpf/MainWindow.OnRandomNumber / DrawNumber / ShowNumberResult） ----------
+  // 语义核对结论：闭区间 lo~hi（默认 1~50）、lo>hi 自动交换、非数字拒绝、默认「不重复」勾选、
+  // 结果直接落定（无抽取动画）、播报编号、悬浮球显示编号、写一条 names 为空的记录，
+  // 而 wpf/DrawStatisticsStore.Add 对 names 为空的条目直接 return true → 不计入次数统计。
+  function showNumberModal() {
+    if (state.animating) return;
+    var o = showOverlay(
+      '<div class="modal">' +
+      '<h2>随机编号</h2>' +
+      '<div class="m-sub">在指定范围内随机生成一个编号（没有名单时也能抽学号）</div>' +
+      '<div class="setting-line"><span>编号范围</span>' +
+      '  <input type="text" id="numLo" value="1" style="max-width:88px;flex:none">' +
+      '  <span>~</span>' +
+      '  <input type="text" id="numHi" value="50" style="max-width:88px;flex:none">' +
+      '</div>' +
+      '<div class="setting-line"><label><input type="checkbox" id="numNoRepeat" checked> 不重复（抽过的编号不再出现）</label></div>' +
+      '<div class="modal-footer">' +
+      '  <button class="btn btn-ghost" id="numCancel" type="button">取消</button>' +
+      '  <button class="btn btn-primary" id="numGo" type="button">生成</button>' +
+      '</div>' +
+      '</div>');
+    function gen() {
+      var loEl = o.querySelector('#numLo'), hiEl = o.querySelector('#numHi'), cb = o.querySelector('#numNoRepeat');
+      var lo = parseInt(String((loEl && loEl.value) || '').trim(), 10);
+      var hi = parseInt(String((hiEl && hiEl.value) || '').trim(), 10);
+      if (isNaN(lo) || isNaN(hi)) { alert('请输入有效的数字范围。'); return; }
+      if (lo > hi) { var t = lo; lo = hi; hi = t; }
+      var n = Core.drawNumber(state.numBox, lo, hi, cb ? !!cb.checked : true);
+      if (isNaN(n) || n < 0) { alert('该范围内编号已抽完，请调整范围或关闭「不重复」。'); return; }
+      closeOverlay(o);
+      showNumberResult(n, lo, hi);
+    }
+    var goBtn = o.querySelector('#numGo');
+    if (goBtn) goBtn.addEventListener('click', gen);
+    var cancelBtn = o.querySelector('#numCancel');
+    if (cancelBtn) cancelBtn.addEventListener('click', function () { closeOverlay(o); });
+    return o;
+  }
+  function showNumberResult(n, lo, hi) {
+    // 编号占「抽中一人」的显示位，连抽 chips 必须清空，否则下一屏同时挂着上轮五人
+    state.lastPicked = String(n);
+    state.lastMulti = [];
+    state.hint = '√ 已生成编号：' + n + '（范围 ' + lo + ' ~ ' + hi + '）';
+    renderResult();
+    TTS.speakSequence([String(n)]);
+    flashBall(String(n));
+    recordNumber(n, lo, hi);
+  }
+  function recordNumber(n, lo, hi) {
+    var e = {
+      time: History.now(),
+      text: '编号：' + n + '（范围 ' + lo + '~' + hi + '）',
+      classId: String(state.classId || ''),
+      names: []
+    };
+    History.add(e);
+    Stats.addEntry(e);   // names 为空 → 只写记录，不累计人次
+  }
+
   // 预热名单：按「读音」文本预热，连抽播报时才能直接命中缓存
   function warmNames() {
     var out = [];
@@ -2400,11 +2501,28 @@
     } catch (e) { return null; }
   }
 
+  // 导入用的 file input：部分 Android WebView 对「未挂载到 DOM」的 input 不弹选择器，
+  // 所以挂在 document.body 上、用离屏定位隐藏（不用 display:none），并复用同一个节点。
+  // onchange 用赋值而非 addEventListener，避免每次打开导入都累积一个监听器导致重复导入。
+  var importInput = null;
   function openImport(body, o) {
-    var fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = '.xlsx,.csv,.txt,.json';
-    fileInput.addEventListener('change', function () {
+    if (!importInput || !importInput.parentNode) {
+      importInput = document.createElement('input');
+      importInput.type = 'file';
+      importInput.id = 'importFile';
+      importInput.accept = '.xlsx,.csv,.txt,.json';
+      importInput.setAttribute('aria-hidden', 'true');
+      importInput.style.position = 'fixed';
+      importInput.style.left = '-9999px';
+      importInput.style.top = '0';
+      importInput.style.width = '1px';
+      importInput.style.height = '1px';
+      importInput.style.opacity = '0';
+      importInput.style.pointerEvents = 'none';
+      if (document.body) document.body.appendChild(importInput);
+    }
+    var fileInput = importInput;
+    fileInput.onchange = function () {
       var file = fileInput.files && fileInput.files[0];
       if (!file) return;
       var reader = new FileReader();
@@ -2417,7 +2535,7 @@
       reader.onerror = function () { alert('文件读取失败'); };
       reader.readAsArrayBuffer(file);
       fileInput.value = '';
-    });
+    };
     fileInput.click();
     return fileInput;
   }
@@ -2865,7 +2983,13 @@
     if (!def) showClassModal();
 
     var dl = document.querySelector('.dl-bar');
-    if (dl && Host.isClient()) dl.style.display = 'none';
+    var clientShell = Host.isClient();
+    if (dl && clientShell) dl.style.display = 'none';
+    // 只有下载条真的可见时才预留底部空间，避免客户端底部出现一条空带
+    if (document.body && document.body.classList) {
+      if (clientShell) document.body.classList.remove('dl-space');
+      else document.body.classList.add('dl-space');
+    }
     var ext = document.getElementById('dlLink');
     if (ext && ext.getAttribute('data-href')) {
       ext.addEventListener('click', function (e) {

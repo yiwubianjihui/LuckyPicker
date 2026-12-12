@@ -62,44 +62,44 @@ namespace LuckyPickerWpf
         public string currentClassId = "";
         public string genderFilter = "all";     // all | male | female
         public bool noRepeat = true;
-        public List<string> blockNames = new(); // 屏蔽名单
+        public HashSet<(string ClassId, string Name)> blockedStudents = new();
         public List<Student> remainPool = new();
         public Student? lastPicked;
         public List<Student> lastMulti = new();
 
         Random rnd = new();
 
-        // ---------- 名单数据目录（与 WinForms 版一致：%ProgramData%\LuckyPicker） ----------
-        public static string DataDir()
-        {
-            try
-            {
-                string pd = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                    "LuckyPicker");
-                Directory.CreateDirectory(pd);
-                return pd;
-            }
-            catch { return AppContext.BaseDirectory; }
-        }
+        public static string DataDir() => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LuckyPicker");
 
-        public static string DataPath() => Path.Combine(DataDir(), "students.json");
+        static string LocalRosterPath => Path.Combine(DataDir(), "students.json");
+        static string InternalRosterPath => Path.Combine(DataDir(), "students.internal.json");
+        public static bool UsesInternalRoster => File.Exists(InternalRosterPath);
+        public static string DataPath() => UsesInternalRoster ? InternalRosterPath : LocalRosterPath;
 
         public static DataFile LoadDataFile() => LoadDataFile(out _);
 
         public static DataFile LoadDataFile(out string? error)
         {
             error = null;
-            string pdPath = DataPath();
-            string path = File.Exists(pdPath) ? pdPath : Path.Combine(AppContext.BaseDirectory, "students.json");
+            string writePath = DataPath();
+            string path = writePath;
+            if (!File.Exists(path))
+            {
+                string legacyPath = Path.Combine(Environment.GetFolderPath(
+                    Environment.SpecialFolder.CommonApplicationData), "LuckyPicker", "students.json");
+                string portablePath = Path.Combine(AppContext.BaseDirectory, "students.json");
+                path = File.Exists(legacyPath) ? legacyPath : portablePath;
+                if (!File.Exists(path)) path = Path.Combine(AppContext.BaseDirectory, "students.demo.json");
+            }
             if (!File.Exists(path)) return new DataFile();
             try
             {
                 string json = File.ReadAllText(path);
                 var data = JsonSerializer.Deserialize<DataFile>(json) ?? throw new JsonException("名单文件内容为空。");
-                if (path != pdPath)
+                if (path != writePath)
                 {
-                    try { JsonStorage.WriteAtomic(pdPath, json); }
+                    try { JsonStorage.WriteAtomic(writePath, json); }
                     catch (Exception ex) { App.Log("ROSTER-COPY-EX: " + ex); }
                 }
                 return data;
@@ -110,7 +110,9 @@ namespace LuckyPickerWpf
                 App.Log("ROSTER-LOAD-EX: " + ex);
                 try
                 {
-                    string backup = Path.Combine(DataDir(), "students.corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json");
+                    Directory.CreateDirectory(DataDir());
+                    string backup = Path.Combine(DataDir(), Path.GetFileNameWithoutExtension(path) +
+                        ".corrupt-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".json");
                     File.Copy(path, backup, false);
                 }
                 catch (Exception backupEx) { App.Log("ROSTER-BACKUP-EX: " + backupEx); }
@@ -162,6 +164,8 @@ namespace LuckyPickerWpf
             return classNames != null && classNames.ContainsKey(id) ? classNames[id] : id + "班";
         }
 
+        public bool HasStudentsInClass(string id) => allStudents.Any(s => s.classId == id);
+
         public void SetClass(string id)
         {
             if (classIds.Contains(id)) currentClassId = id;
@@ -179,7 +183,7 @@ namespace LuckyPickerWpf
             var list = allStudents
                 .Where(s => s.classId == currentClassId)
                 .Where(s => !s.blocked)
-                .Where(s => !blockNames.Contains(s.name))
+                .Where(s => !blockedStudents.Contains((s.classId, s.name)))
                 .Where(s => genderFilter == "all" ||
                             (genderFilter == "male" && s.gender == "male") ||
                             (genderFilter == "female" && s.gender == "female"))
@@ -263,13 +267,13 @@ namespace LuckyPickerWpf
             return result;
         }
 
-        public void AddBlock(string name)
+        public bool AddBlock(string name)
         {
-            if (!string.IsNullOrWhiteSpace(name) && !blockNames.Contains(name))
-                blockNames.Add(name);
+            return allStudents.Any(s => s.classId == currentClassId && s.name == name)
+                && blockedStudents.Add((currentClassId, name));
         }
 
-        public void RemoveBlock(string name) => blockNames.Remove(name);
+        public void RemoveBlock(string classId, string name) => blockedStudents.Remove((classId, name));
     }
 
     // ---------------- 抽选记录持久化 ----------------
