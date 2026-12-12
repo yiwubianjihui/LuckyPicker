@@ -83,8 +83,10 @@ import argparse
 import glob
 import io
 import json
+import mmap
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -644,6 +646,77 @@ def scan_container(path, rel, names_re, aliases_re, fnd, severity="fail", label=
             fnd.add("skip", rel, why, "info")
 
 
+def find_embedded_zip(image):
+    """Locate a single-disk ZIP stored inside a Windows executable resource."""
+    end = image.rfind(b"PK\x05\x06", 0, len(image) - 18)
+    while end >= 0:
+        _, disk, cd_disk, disk_entries, entries, cd_size, cd_offset, comment_size = struct.unpack_from(
+            "<4s4H2IH", image, end)
+        start = end - cd_size - cd_offset
+        stop = end + 22 + comment_size
+        if (disk == cd_disk == 0 and disk_entries == entries and entries > 0
+                and start >= 2 and stop <= len(image) and cd_size >= 46
+                and image[start:start + 4] == b"PK\x03\x04"
+                and image[end - cd_size:end - cd_size + 4] == b"PK\x01\x02"):
+            return start, stop, end - cd_size, entries
+        end = image.rfind(b"PK\x05\x06", 0, end)
+    return None
+
+
+def embedded_zip_data_ranges(image, archive, start, directory, expected_entries):
+    members = sorted(archive.infolist(), key=lambda item: item.header_offset)
+    if len(members) != expected_entries:
+        raise zipfile.BadZipFile("ZIP entry count does not match the end record")
+    ranges = []
+    previous_end = start
+    for item in members:
+        header = start + item.header_offset
+        if (header < previous_end or header + 30 > directory
+                or image[header:header + 4] != b"PK\x03\x04"):
+            raise zipfile.BadZipFile("ZIP local header is outside its member range")
+        name_size, extra_size = struct.unpack_from("<HH", image, header + 26)
+        data_start = header + 30 + name_size + extra_size
+        data_end = data_start + item.compress_size
+        if data_end > directory:
+            raise zipfile.BadZipFile("ZIP member extends into the central directory")
+        ranges.append((data_start, data_end))
+        previous_end = data_end
+    return ranges
+
+
+def scan_windows_executable(path, rel, names_re, aliases_re, fnd, scope, allow_runtime):
+    """Scan the PE bytes and any embedded setup ZIP in its decoded form."""
+    chunk_size = 1 << 22
+    with open(path, "rb") as binary:
+        if binary.read(2) != b"MZ" or os.fstat(binary.fileno()).st_size < 22:
+            return False
+        with mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as image:
+            layout = find_embedded_zip(image)
+            if layout is None:
+                return False
+            start, stop, directory, entries = layout
+            with tempfile.TemporaryFile() as payload:
+                for offset in range(start, stop, chunk_size):
+                    payload.write(image[offset:min(offset + chunk_size, stop)])
+                try:
+                    with zipfile.ZipFile(payload) as archive:
+                        ranges = embedded_zip_data_ranges(image, archive, start, directory, entries)
+                except (zipfile.BadZipFile, OSError) as error:
+                    fnd.add("artifact-error", rel, "安装器内嵌 ZIP 无法验证：%s" % error, "fail")
+                    return False
+                scan_container(payload, rel, names_re, aliases_re, fnd, label="安装器内嵌 ZIP",
+                               scope=scope, allow_runtime=allow_runtime)
+
+            # ZIP headers, comments, and all other executable bytes still need a raw scan.
+            gap_start = 0
+            for data_start, data_end in ranges + [(len(image), len(image))]:
+                for offset in range(gap_start, data_start, chunk_size):
+                    chunk = image[max(gap_start, offset - 96):min(offset + chunk_size, data_start)]
+                    scan_blob(chunk, rel, names_re, aliases_re, CRED_STRICT, fnd, as_text=False)
+                gap_start = data_end
+    return True
+
+
 def collect_targets(paths):
     targets = []
     for p in paths:
@@ -683,6 +756,9 @@ def scan_artifacts(paths, names_re, aliases_re, fnd, max_mb, scope, allow_runtim
             continue
         if ROSTER_PATH_RE.search("/" + rel):
             fnd.add(PATH_CATEGORY, rel, "名单类文件位于待发布产物目录")
+        if scope.release and rel.lower().endswith(".exe") and scan_windows_executable(
+                ap, rel, names_re, aliases_re, fnd, scope, allow_runtime):
+            continue
         # zip 容器（含 apk/aab/xlsx）解压后逐成员扫，比外层原始字节扫更全，不再重扫一遍；
         # 非 zip 才做原始字节扫，并按扩展名决定要不要跑通用凭据形态（压缩流会乱报）。
         head = min(size, 4 << 20) if scope.fast else size
