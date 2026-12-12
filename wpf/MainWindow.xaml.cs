@@ -753,7 +753,11 @@ namespace LuckyPickerWpf
             bool isDefault = !string.IsNullOrEmpty(AppConfig.DefaultClassId)
                              && string.Equals(AppConfig.DefaultClassId, core.currentClassId, StringComparison.Ordinal);
             syncingDefaultChk = true;
-            try { ClassDefaultChk.IsChecked = isDefault; }
+            try
+            {
+                ClassDefaultChk.IsEnabled = core.HasStudentsInClass(core.currentClassId);
+                ClassDefaultChk.IsChecked = isDefault && ClassDefaultChk.IsEnabled;
+            }
             finally { syncingDefaultChk = false; }
         }
 
