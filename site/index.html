@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html data-star-page="page" data-ybh-site="lucky" lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -98,6 +98,15 @@
   a.link { color:var(--brand); }
   @media (max-width:480px){ .feat { grid-template-columns:1fr; } }
 </style>
+<link href="/assets/ybh-shell.css?v=d7a4220bf0" rel="stylesheet"><style>
+  .dl-shatable { display:grid;gap:10px;min-width:0 }
+  .dl-sharow { border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0;font-size:13px;line-height:1.6;overflow-wrap:anywhere }
+  .dl-sharow__n b {font-size:14px}
+  .dl-sharow .dl-chip {font-size:12px;color:var(--sub)}
+  .dl-sharow__h {display:flex;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap}
+  .dl-sharow__h code {flex:1 1 140px;min-width:0;word-break:break-all;font-size:12px;user-select:all}
+  .dl-sharow button {padding:8px 12px;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--brand);border-radius:8px}
+</style>
 </head>
 <body>
 <div class="wrap">
@@ -114,19 +123,20 @@
   </header>
 
   <div class="card">
-    <span class="ver"><span class="dot"></span> 最新稳定版 1.2.4+26</span>
+    <span class="ver"><span class="dot"></span> 最新稳定版 1.3+27</span>
+    <p class="notes"><b>Windows、Android、Linux 与网页版同步更新到 1.3+27。</b><br>升级或卸载前，请先导出名单和抽选记录，确认备份可读再继续。</p>
     <p class="notes">
-      <b>次数统计</b>：抽取记录新增统计页，按班级+姓名累计每人被抽次数，可筛选排序、导出 CSV。<br/>
-      <b>教室联动</b>：抽完即时推给 ClassExland（ClassIsland 插件），广播延迟从最多 2 秒轮询降到毫秒级，只连本机命名管道。<br/>
-      <b>桌面悬浮球</b>：单击抽一人、可拖动、抽中姓名球面显示，投屏远距离可见。<br/>
+      <b>跨端功能补齐</b>：Web、Android、Linux 新增抽取次数统计、姓名读音、随机编号和主题切换。<br/>
+      <b>Windows 修复</b>：空班默认选择、跨班同名屏蔽，统一安装器与更新渠道。<br/>
+      <b>首抽修复</b>：默认班级启动后直接摇人，不再误报「本轮抽完」。<br/>
       <b>自然语音</b>：微软神经语音直连播报（与 Edge TTS 同源音色），断网自动降级本地语音。
     </p>
 
-    <a class="dl-main" href="download/LuckyPicker-win-setup-1.2.4+build26.exe">
+    <a class="dl-main" href="download/LuckyPicker-win-setup-1.3+build27.exe">
       <span class="t">⬇ 下载 Windows 新版</span>
-      <span class="s">1.2.4+26 · 次数统计与教室联动 · 安装即用（自带运行环境，无需安装任何依赖）</span>
+      <span class="s">1.3+27 · 跨端功能补齐与首抽修复 · 安装即用（自带运行环境，无需安装任何依赖）</span>
     </a>
-    <p class="hint">不确定选哪个就用这个。需要经典安装版（WinForms）请在下方「其他下载选项」里挑。</p>
+    <p class="hint">不确定选哪个就用这个。需要经典便携版（WinForms）请在下方「其他下载选项」里挑。</p>
 
     <details class="more">
       <summary>其他下载选项</summary>
@@ -134,7 +144,7 @@
         <div class="opt">
           <div class="ic">📗</div>
           <div class="txt"><b>Windows 绿色版（WPF）</b><span>免安装解压即用 · 与安装版同版本</span></div>
-          <a class="go" href="download/LuckyPicker-win-wpf-1.2.4+build26.zip">下载</a>
+          <a class="go" href="download/LuckyPicker-win-wpf-1.3+build27.zip">下载</a>
         </div>
         <div class="opt">
           <div class="ic">📦</div>
@@ -144,13 +154,13 @@
 
         <div class="opt">
           <div class="ic">📱</div>
-          <div class="txt"><b>Android 版</b><span>APK · 当前 1.2.1+23 · Android 7.0+<br/>Build19 起更换签名密钥，覆盖安装前请先卸载旧版</span></div>
-          <a class="go" href="download/LuckyPicker-android-1.2.1+build23.apk">下载</a>
+          <div class="txt"><b>Android 版</b><span>APK · 1.3+27 · Android 7.0+<br/>Build 19 起更换过签名。若系统提示签名不兼容，先完成备份，再考虑卸载旧版。</span></div>
+          <a class="go" href="download/LuckyPicker-android-1.3+build27.apk">下载</a>
         </div>
         <div class="opt">
           <div class="ic">🐧</div>
-          <div class="txt"><b>Linux 版</b><span>Electron x64 · 当前 1.2.1+23 · 解压即用</span></div>
-          <a class="go" href="download/LuckyPicker-linux-1.2.1+build23.zip">下载</a>
+          <div class="txt"><b>Linux 版</b><span>Electron x64 · 1.3+27 · 解压即用</span></div>
+          <a class="go" href="download/LuckyPicker-linux-1.3+build27.zip">下载</a>
         </div>
         <div class="opt">
           <div class="ic">🌐</div>
@@ -164,8 +174,8 @@
         </div>
         <div class="opt">
           <div class="ic">🗂️</div>
-          <div class="txt"><b>历史版本</b><span>全部旧版统一归档在 GitHub Releases</span></div>
-          <a class="go" href="https://github.com/Yibianhui/LuckyPicker/releases">查看</a>
+          <div class="txt"><b>历史版本</b><span>按版本和平台查找已核验的安装包与校验值</span></div>
+          <a class="go" href="https://download.yibianhui.cn/luckyrandom/#archive">查看</a>
         </div>
       </div>
     </details>
@@ -181,13 +191,55 @@
     <summary style="cursor:pointer;font-weight:600;font-size:13.5px;color:var(--brand);">安装与校验</summary>
     <ul class="steps">
       <li>Windows：双击 Setup.exe 安装；便携版解压后双击 LuckyPicker.exe。</li>
-      <li>Android：点按安装；遇到「未知来源」拦截，按提示授权一次即可。</li>
+      <li>Android 版请在核对来源和校验值后安装。</li>
       <li>Linux：解压后 <span class="mono" style="display:inline;padding:1px 6px;">./start.sh</span>（zip 解压后可能需 <span class="mono" style="display:inline;padding:1px 6px;">chmod +x</span>）。</li>
       <li>程序内「版本 · 更新」可检查新版本（默认读取本页 update.json）。</li>
     </ul>
-    <p style="margin:12px 0 6px;font-weight:600;font-size:13px;">Windows 安装包 SHA-256：</p>
-    <div class="mono" id="sha">875F7FE38211B8AED3E84228B394B303E4C4F93EBBB09674F8853550C50795F5</div>
-    <p style="margin:8px 0 0;font-size:12.5px;color:var(--sub);">全部文件校验见 <a class="link" href="download/SHA256SUMS.txt">SHA256SUMS.txt</a>。</p>
+    <!-- DOWN:start -->
+    <p>源站文件核验于 <time datetime="2026-12-20">2026-12-20</time>。按文件名比对 SHA-256，校验不符请勿运行。</p>
+    <div class="dl-shatable">
+      <div class="dl-sharow" data-file="LuckyPicker-win-setup-1.3+build27.exe">
+        <div class="dl-sharow__n"><b>Windows 安装版</b><br>LuckyPicker-win-setup-1.3+build27.exe</div><span class="dl-chip">已核验</span>
+        <div class="dl-sharow__h"><code id="sha">96134dde23b86994e15c5743fe67febc0ed9f627fbdf2c27931f38bfa4810fbf</code><button class="dl-mini" type="button" data-copy="96134dde23b86994e15c5743fe67febc0ed9f627fbdf2c27931f38bfa4810fbf" aria-label="复制 LuckyPicker-win-setup-1.3+build27.exe 的 SHA-256">复制</button></div>
+      </div>
+      <div class="dl-sharow" data-file="LuckyPicker-win-wpf-1.3+build27.zip">
+        <div class="dl-sharow__n"><b>Windows WPF 便携版</b><br>LuckyPicker-win-wpf-1.3+build27.zip</div><span class="dl-chip">已核验</span>
+        <div class="dl-sharow__h"><code>9ba44fc077f52203def8f89551c99ce47e60b3f03027a16794535a47fa0abde3</code><button class="dl-mini" type="button" data-copy="9ba44fc077f52203def8f89551c99ce47e60b3f03027a16794535a47fa0abde3" aria-label="复制 LuckyPicker-win-wpf-1.3+build27.zip 的 SHA-256">复制</button></div>
+      </div>
+      <div class="dl-sharow" data-file="LuckyPicker-win-portable-26H2-build14.zip">
+        <div class="dl-sharow__n"><b>Windows 经典便携版</b><br>LuckyPicker-win-portable-26H2-build14.zip</div><span class="dl-chip">已核验</span>
+        <div class="dl-sharow__h"><code>d5b98a2488c5b6395ed753e252a2647732374a0d7509ffa6daf22ad3f816b69f</code><button class="dl-mini" type="button" data-copy="d5b98a2488c5b6395ed753e252a2647732374a0d7509ffa6daf22ad3f816b69f" aria-label="复制 LuckyPicker-win-portable-26H2-build14.zip 的 SHA-256">复制</button></div>
+      </div>
+      <div class="dl-sharow" data-file="LuckyPicker-android-1.3+build27.apk">
+        <div class="dl-sharow__n"><b>Android APK</b><br>LuckyPicker-android-1.3+build27.apk</div><span class="dl-chip">已核验</span>
+        <div class="dl-sharow__h"><code>fab893b6bd63a2993fa9fb1f5fdc902ba63037faca3803e10d7900da5444c4d9</code><button class="dl-mini" type="button" data-copy="fab893b6bd63a2993fa9fb1f5fdc902ba63037faca3803e10d7900da5444c4d9" aria-label="复制 LuckyPicker-android-1.3+build27.apk 的 SHA-256">复制</button></div>
+      </div>
+      <div class="dl-sharow" data-file="LuckyPicker-linux-1.3+build27.zip">
+        <div class="dl-sharow__n"><b>Linux x64</b><br>LuckyPicker-linux-1.3+build27.zip</div><span class="dl-chip">已核验</span>
+        <div class="dl-sharow__h"><code>83200f0c88430d2e19a33c5ac5c248524962714b69c7962d5418ec47f1487609</code><button class="dl-mini" type="button" data-copy="83200f0c88430d2e19a33c5ac5c248524962714b69c7962d5418ec47f1487609" aria-label="复制 LuckyPicker-linux-1.3+build27.zip 的 SHA-256">复制</button></div>
+      </div>
+    </div>
+    <!-- DOWN:end -->
+    <p role="status" id="copy-feedback" aria-live="polite"></p>
+    <script>
+      document.querySelector('.dl-shatable').addEventListener('click', async function (event) {
+        const button = event.target.closest('button[data-copy]');
+        if (!button) return;
+        const feedback = document.getElementById('copy-feedback');
+        const code = button.parentElement.querySelector('code');
+        try {
+          await navigator.clipboard.writeText(code.textContent);
+          feedback.textContent = '校验值已复制';
+        } catch (_) {
+          const range = document.createRange();
+          range.selectNodeContents(code);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          feedback.textContent = '复制失败，请手动复制选中的校验值。';
+        }
+      });
+    </script>
   </details>
 
   <div class="card tight">
@@ -207,6 +259,7 @@
   <div class="card tight">
     <h2>开发记录</h2>
     <div class="tl">
+      <div class="ev"><b>1.3+27 · Web / Android / Linux 补齐次数统计、姓名读音、随机编号与主题切换；Windows 修复空班默认选择与跨班同名屏蔽，统一安装器与更新渠道；三端修复默认班级首次点击误报抽完</b><span>2026-12-20</span></div>
       <div class="ev"><b>1.2.4+26 · 抽取记录新增「次数统计」（按班级+姓名累计、CSV 导出、重置需二次确认）；抽完即时推送 ClassExland 教室广播；安装器分公开版 / 内部版</b><span>2026-12-06</span></div>
       <div class="ev"><b>1.2.3+25 · 修复默认班级启动逻辑：设置后不再重复询问，取消勾选即清除默认；按钮/快捷键/悬浮球统一班级闸门</b><span>2026-11-06</span></div>
       <div class="ev"><b>1.2.2+24 · 名单导入预览与列匹配、追加去重/整表替换、自动备份与内置导入模板；编辑器支持新增与多选删除</b><span>2026-11-02</span></div>
@@ -232,5 +285,8 @@
     另一款产品：<a class="link" href="https://app.yibianhui.cn/">YBH 博客客户端下载</a>
   </footer>
 </div>
+<script src="/assets/ybh-site-i18n.js?v=9a9e569bbd"></script>
+<script src="/assets/i18n-dict.js"></script>
+<script src="/assets/ybh-shell.js?v=d7a4220bf0"></script>
 </body>
 </html>

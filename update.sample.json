@@ -1,12 +1,12 @@
 {
   "product": "YBH幸运摇人器",
-  "version": "1.2.4+26",
-  "build": 26,
-  "channel": "1.2",
+  "version": "1.3+27",
+  "build": 27,
+  "channel": "1.3",
   "url": "https://lr.yibianhui.cn/",
-  "setupUrl": "https://lr.yibianhui.cn/download/LuckyPicker-win-setup-1.2.4+build26.exe",
-  "setupSha256": "875f7fe38211b8aed3e84228b394b303e4c4f93ebbb09674f8853550c50795f5",
-  "notes": "1. 抽取记录新增「次数统计」：按班级+姓名累计每人被抽次数，连抽每人计 1 次、按编号抽取不计入；支持班级筛选、按次数排序、UTF-8 CSV 导出，重置需二次确认。\n2. 新增教室联动：抽完即时推送到 ClassExland（ClassIsland 插件）的本机命名管道，广播延迟由最多 2 秒轮询降到毫秒级；未装插件时静默跳过，不影响摇人。\n3. 安装器分公开版与内部版：公开版仅内嵌示例名单，两种包升级都会保留本机原有名单。\n4. 本次仅 Windows 端更新，Android / Linux / Web 仍为 1.2.1+23。",
-  "releaseDate": "2026-12-06",
+  "setupUrl": "https://lr.yibianhui.cn/download/LuckyPicker-win-setup-1.3+build27.exe",
+  "setupSha256": "96134dde23b86994e15c5743fe67febc0ed9f627fbdf2c27931f38bfa4810fbf",
+  "notes": "1. Web、Android、Linux 新增抽取次数统计、姓名读音、随机编号与主题切换，和 Windows 端功能对齐。\n2. Windows 修复空班级默认选择与跨班同名屏蔽，统一安装器与更新渠道。\n3. Web / Android / Linux 修复默认班级启动后首次摇人误报「本轮已抽完」。\n4. 各端统一为 1.3+27；公开版安装包仅内嵌虚构示例名单，升级保留本机原有名单。",
+  "releaseDate": "2026-12-20",
   "mandatory": false
 }

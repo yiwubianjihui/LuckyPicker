@@ -2974,6 +2974,7 @@
     }
     // 先渲染主界面（选定班级），避免班级选择遮罩下露出空白卡片形成的“白条”
     state.classId = def || ids[0] || '1';
+    if (def) refreshPool();
     renderMain();
     ensureBall();
     bindBallViewport();
