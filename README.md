@@ -1,6 +1,6 @@
 # YBH幸运摇人器
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-1.3%2B27-blue.svg)](docs/CHANGELOG.md)
 [![GitHub](https://img.shields.io/badge/GitHub-Yibianhui%2FLuckyPicker-black.svg)](https://github.com/Yibianhui/LuckyPicker)
 
@@ -165,7 +165,7 @@ LuckyPicker/
 
 ## License
 
-[MIT](LICENSE) © 2026 Yibianhui
+[MITNC-1.0](LICENSE) © 2026 Yibianhui
 
 ### Windows 新版（WPF，主路线）
 要求：.NET 8 SDK（无 VS 亦可，命令行构建）。

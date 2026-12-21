@@ -1,5 +1,6 @@
 {
   "name": "lucky-picker-web",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "scripts": {
     "test": "node test-core.cjs && node smoke-ui.cjs",
